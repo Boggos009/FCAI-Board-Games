@@ -1,0 +1,156 @@
+#include "BoardGame_Framework.h"
+#include "XO_Game.h"
+#include "InfinityXO.h"
+#include <iostream>
+
+//1
+void playSUS()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//2
+void playFourInRow()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//3
+void play5x5()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//4
+void playWord()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//5
+void playMisère()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//6
+void playDiamond()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//7
+void play4x4()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//8
+void playPyramid()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//9
+void playNumerical()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+//10
+void playInifintyXO()
+{
+    auto ui = std::make_shared<infinityXOConsoleUI>();
+    auto board = std::make_shared<infinityXOBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game (board , players , ui);
+    game.run();
+}
+
+//11
+void playMemory()
+{
+    std::cout<<"Will be implemented soon...\n";
+    system("pause");
+}
+
+
+
+int main() {
+    while (true) {
+        std::cout << "\n==============================\n"
+            << "   FCAI Board Games Menu\n"
+            << "==============================\n"
+            << "1. SUS (3*3)\n"
+            << "2. Four-in-a-row (6*7)\n"
+            << "3. 5*5 Tic-Tac-Toe (5*5)\n"
+            << "4. Word Tic-Tac-Toe (3*3)\n"
+            << "5. Misere Tic-Tac-Toe (3*3)\n"
+            << "6. Diamond Tic-Tac-Toe (5*5)\n"
+            << "7. 4*4 Tic-Tac-Toe (4*4)\n"
+            << "8. Pyramid Tic-Tac-Toe (1-3-5)\n"
+            << "9. Numerical Tic-Tac-Toe (3*3)\n"
+            << "10. Infinity Tic-Tac-Toe (3*3)\n"
+            << "11. Memory Tic-Tac-Toe (3*3)\n"
+            << "0. Exit\n"
+            << "Choose a game: ";
+
+        int choice;
+        if (!(std::cin >> choice)) {
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+            continue;
+        }
+
+        if (choice == 0) break;
+
+        switch (choice) {
+        case 1:
+            playSUS();
+            break;
+        case 2:
+            playFourInRow();
+            break;
+        case 3:
+            play5x5();
+            break;
+        case 4:
+            playWord();
+            break;
+        case 5:
+            playMisère();
+            break;
+        case 6:
+            playDiamond();
+            break;
+        case 7:
+            play4x4();
+            break;
+        case 8:
+            playPyramid();
+            break;
+        case 9:
+            playNumerical();
+            break;
+        case 10:
+            playInifintyXO();
+            break;
+        case 11:
+            playMemory();
+            break;
+        default:
+            std::cout << "Invalid choice. Try again.\n";
+            break;
+        }
+    }
+    return 0;
+}

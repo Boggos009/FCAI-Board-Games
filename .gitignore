@@ -1,0 +1,44 @@
+# IDEs & Editors
+.vscode/
+.idea/
+cmake-build-*/
+.vs/
+
+# CMake generated files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# Build folders
+build/
+Debug/
+Release/
+
+# Binaries & Compiled Files
+*.exe
+*.out
+*.o
+*.obj
+*.dll
+*.so
+*.a
+*.lib
+*.zip
+*.pdf
+
+# Debug / compiler files
+*.pdb
+*.ilk
+
+# System files
+.DS_Store
+Thumbs.db
+
+//test files
+*.txt
+
+//Auxilary examples
+XO_Game.cpp
+XO_Game.h
+XO-Windows.cpp
