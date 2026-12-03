@@ -74,6 +74,7 @@ void playInifintyXO()
     auto players = ui->setup_players();
     bgf::GameEngine<char> game (board , players , ui);
     game.run();
+    system("pause");
 }
 
 //11
