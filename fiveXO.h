@@ -17,6 +17,8 @@ public:
     bool is_lose(const bgf::Player<char>& player) const override;
     bool is_draw(const bgf::Player<char>& player) const override;
 
+    std::unique_ptr<bgf::Board<char>> clone() const override;
+    std::vector<bgf::Move<char>> get_valid_moves(char symbol) const override;
 private:
     int count_line(int start_row, int start_col, int row_step, int col_step, char symbol) const;
     int score(char symbol) const;
