@@ -1,5 +1,6 @@
 #include "BoardGame_Framework.h"
 #include "XO_Game.h"
+#include "NumericalXO.h"
 #include "InfinityXO.h"
 #include "MemoryXO.h"
 #include "fiveXO.h"
@@ -68,7 +69,11 @@ void playPyramid()
 //9
 void playNumerical()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<NumericalXOConsoleUI>();
+    auto board = std::make_shared<NumericalXOBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game (board , players , ui);
+    game.run();
     system("pause");
 }
 
