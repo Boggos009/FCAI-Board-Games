@@ -2,6 +2,7 @@
 #include "XO_Game.h"
 #include "InfinityXO.h"
 #include "MemoryXO.h"
+#include "fiveXO.h"
 #include <iostream>
 
 //1
@@ -21,7 +22,11 @@ void playFourInRow()
 //3
 void play5x5()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<fiveXOConsoleUI>();
+    auto board = std::make_shared<fiveXO>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
     system("pause");
 }
 
