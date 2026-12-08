@@ -51,6 +51,24 @@ bool infinityXOBoard::is_draw(const bgf::Player<char>& player) const {
     return false; //it's impossible to draw here ! :))
 }
 
+std::unique_ptr<bgf::Board<char>> infinityXOBoard::clone() const {
+    return std::make_unique<infinityXOBoard>(*this);
+}
+
+std::vector<bgf::Move<char>> infinityXOBoard::get_valid_moves(char symbol) const {
+    std::vector<bgf::Move<char>> moves;
+    moves.reserve(9 - n_moves);
+
+    for (int i = 0; i < rows; ++i) {
+        for (int j = 0; j < columns; ++j) {
+            if (board[i][j] == BLANK) {
+                moves.emplace_back(i, j, symbol);
+            }
+        }
+    }
+    return moves;
+}
+
 
 
 // ==================== infinity XOConsoleUI ====================
@@ -65,10 +83,11 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> infinityXOConsoleUI::setup_pla
         bgf::PlayerType type = prompt_player_type(label);
 
         switch (type) {
-        // case bgf::PlayerType::RANDOM:
-        //     return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
-        // case bgf::PlayerType::AI:
-        //     return std::make_shared<XOMinimaxPlayer>(name, symbol); //will be implemented soon
+        case bgf::PlayerType::RANDOM:
+            return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+        case bgf::PlayerType::AI:
+            std::cout << "Smart AI is not implemented for Infinity Tic-Tac-Toe. Defaulting to Random Computer.\n";
+                return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
         case bgf::PlayerType::HUMAN:
         default:
             return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);

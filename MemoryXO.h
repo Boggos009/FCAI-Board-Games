@@ -24,6 +24,18 @@ public:
     std::vector<bgf::Move<char>> get_valid_moves(char symbol) const override;
 };
 
+class MemoryXOMinimaxPlayer : public bgf::Player<char> {
+private:
+    char opponent_symbol() const;
+    int minimax(bgf::Board<char>& b, int depth, bool maximizing,
+                int alpha, int beta,
+                const bgf::Player<char>& self, const bgf::Player<char>& opp) const;
+
+public:
+    MemoryXOMinimaxPlayer(std::string name, char symbol);
+    std::optional<bgf::Move<char>> choose_move() override;
+};
+
 class MemoryXOConsoleUI : public bgf::ConsoleUI<char> {
 public:
 
