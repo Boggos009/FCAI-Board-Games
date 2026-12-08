@@ -89,6 +89,68 @@ std::vector<bgf::Move<char>> MemoryXOBoard::get_valid_moves(char symbol) const {
     return moves;
 }
 
+
+// ==================== MemoryXOMinimaxPlayer ====================
+
+MemoryXOMinimaxPlayer::MemoryXOMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {
+}
+
+char MemoryXOMinimaxPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int MemoryXOMinimaxPlayer::minimax(bgf::Board<char>& b, int depth, bool maximizing,
+                                    int alpha, int beta,
+                                    const bgf::Player<char>& self,
+                                    const bgf::Player<char>& opp) const {
+    if (b.is_win(self)) return 10 - depth;
+    if (b.is_win(opp))  return depth - 10;
+    if (b.is_draw(self)) return 0;
+
+    char sym = maximizing ? symbol : opponent_symbol();
+    int best = maximizing ? std::numeric_limits<int>::min()
+                            : std::numeric_limits<int>::max();
+
+    for (const auto& m : b.get_valid_moves(sym)) {
+        b.update_board(m);
+        int score = minimax(b, depth + 1, !maximizing, alpha, beta, self, opp);
+        b.undo_move(m);
+
+        if (maximizing) { best = std::max(best, score); alpha = std::max(alpha, best); }
+        else            { best = std::min(best, score); beta  = std::min(beta, best); }
+        if (beta <= alpha) break;
+    }
+    return best;
+}
+
+std::optional<bgf::Move<char>> MemoryXOMinimaxPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    auto sim = board->clone();
+    if (!sim) return std::nullopt;
+
+    auto candidates = sim->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    bgf::Player<char> self(name, symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp("Opponent", opponent_symbol(), bgf::PlayerType::HUMAN);
+
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move;
+
+    for (const auto& m : candidates) {
+        sim->update_board(m);
+        int score = minimax(*sim, 1, false,
+                            std::numeric_limits<int>::min(),
+                            std::numeric_limits<int>::max(), self, opp);
+        sim->undo_move(m);
+        if (score > best_score) { best_score = score; best_move = m; }
+    }
+    return best_move;
+}
+
 // ==================== MemoryXOConsoleUI ====================
 
 MemoryXOConsoleUI::MemoryXOConsoleUI()
@@ -104,8 +166,7 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> MemoryXOConsoleUI::setup_playe
         case bgf::PlayerType::RANDOM:
             return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
         case bgf::PlayerType::AI:
-			std::cout << "Smart AI is not implemented for Memory Tic-Tac-Toe. Defaulting to Random Computer.\n";
-			return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+            return std::make_shared<MemoryXOMinimaxPlayer>(name, symbol);
         case bgf::PlayerType::HUMAN:
         default:
             return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
