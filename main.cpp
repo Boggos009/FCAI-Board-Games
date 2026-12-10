@@ -4,6 +4,9 @@
 #include "InfinityXO.h"
 #include "MemoryXO.h"
 #include "fiveXO.h"
+#include "FourByFourGame.h"
+#include "PyramidGame.h"
+#include "MisereXO.h"
 #include <iostream>
 
 //1
@@ -41,7 +44,11 @@ void playWord()
 //5
 void playMisère()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<misereXOConsoleUI>();
+    auto board = std::make_shared<misereXOBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game (board , players , ui);
+    game.run();
     system("pause");
 }
 
@@ -55,14 +62,22 @@ void playDiamond()
 //7
 void play4x4()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<FourByFourConsoleUI>();
+    auto board = std::make_shared<FourByFourBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game (board , players , ui);
+    game.run();
     system("pause");
 }
 
 //8
 void playPyramid()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<PyramidConsoleUI>();
+    auto board = std::make_shared<PyramidBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game (board , players , ui);
+    game.run();
     system("pause");
 }
 
