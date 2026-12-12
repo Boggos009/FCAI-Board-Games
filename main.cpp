@@ -7,6 +7,7 @@
 #include "FourByFourGame.h"
 #include "PyramidGame.h"
 #include "MisereXO.h"
+#include "DiamondXO.h"
 #include <iostream>
 
 //1
@@ -55,7 +56,11 @@ void playMisère()
 //6
 void playDiamond()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<DiamondXOConsoleUI>();
+    auto board = std::make_shared<DiamondXOBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game (board , players , ui);
+    game.run();
     system("pause");
 }
 

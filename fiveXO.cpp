@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <cstdlib>
 
 // ==================== fiveXO ====================
 
@@ -153,6 +154,130 @@ std::vector<bgf::Move<char>> fiveXO::get_valid_moves(char symbol) const {
 
 }
 
+// ==================== fiveXOMinimaxPlayer ====================
+
+namespace 
+{
+    constexpr int WIN_SCORE   = 100000;
+    constexpr int TOTAL_MOVES = 24;   
+    void order_moves(std::vector<bgf::Move<char>>& moves) {
+        std::stable_sort(moves.begin(), moves.end(),
+            [](const bgf::Move<char>& a, const bgf::Move<char>& b) {
+                int da = std::abs(a.get_x() - 2) + std::abs(a.get_y() - 2);
+                int db = std::abs(b.get_x() - 2) + std::abs(b.get_y() - 2);
+                return da < db;
+            });
+    }
+}
+
+fiveXOMinimaxPlayer::fiveXOMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {
+}
+
+char fiveXOMinimaxPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+// Search deeper as fewer moves remain; solve the endgame exactly.
+int fiveXOMinimaxPlayer::search_depth(int remaining) const {
+    if (remaining <= 9)  return remaining;   // exact
+    if (remaining <= 14) return 5;
+    if (remaining <= 18) return 4;
+    return 3;
+}
+
+// Heuristic from the AI's point of view (see window weights above).
+int fiveXOMinimaxPlayer::evaluate(const bgf::Board<char>& b) const {
+    static const int dr[4] = { 0, 1, 1, 1 };
+    static const int dc[4] = { 1, 0, 1, -1 };
+
+    const auto& m = b.get_board_matrix();
+    const int R = b.get_rows(), C = b.get_columns();
+    const char me = symbol, op = opponent_symbol();
+    int score = 0;
+
+    for (int r = 0; r < R; ++r) {
+        for (int c = 0; c < C; ++c) {
+            for (int d = 0; d < 4; ++d) {
+                int er = r + 2 * dr[d];
+                int ec = c + 2 * dc[d];
+                if (er >= R || ec < 0 || ec >= C) continue;
+
+                int mine = 0, theirs = 0;
+                for (int k = 0; k < 3; ++k) {
+                    char v = m[r + k * dr[d]][c + k * dc[d]];
+                    if (v == me) ++mine;
+                    else if (v == op) ++theirs;
+                }
+                if (mine > 0 && theirs > 0) continue;   // dead window
+
+                static const int W[4] = { 0, 1, 3, 10 };
+                score += W[mine] - W[theirs];
+            }
+        }
+    }
+    return score;
+}
+
+int fiveXOMinimaxPlayer::minimax(bgf::Board<char>& b, int depth, int max_depth,
+	bool maximizing, int alpha, int beta,const bgf::Player<char>& self) const {
+    if (b.get_n_moves() >= TOTAL_MOVES) {
+        if (b.is_win(self))  return WIN_SCORE - depth;
+        if (b.is_lose(self)) return depth - WIN_SCORE;
+        return 0;   // draw
+    }
+    if (depth >= max_depth) return evaluate(b);
+
+    auto moves = b.get_valid_moves(maximizing ? symbol : opponent_symbol());
+    if (moves.empty()) return evaluate(b);
+    order_moves(moves);
+
+    int best = maximizing ? std::numeric_limits<int>::min(): std::numeric_limits<int>::max();
+
+    for (const auto& m : moves) {
+        b.update_board(m);
+        int score = minimax(b, depth + 1, max_depth, !maximizing, alpha, beta, self);
+        b.undo_move(m);
+
+        if (maximizing) { best = std::max(best, score); alpha = std::max(alpha, best); }
+        else            { best = std::min(best, score); beta  = std::min(beta, best); }
+        if (beta <= alpha) break;
+    }
+    return best;
+}
+
+std::optional<bgf::Move<char>> fiveXOMinimaxPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    auto sim = board->clone();
+    if (!sim) return std::nullopt;
+
+    auto candidates = sim->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+    order_moves(candidates);
+
+    const int remaining = TOTAL_MOVES - sim->get_n_moves();
+    const int max_depth = search_depth(remaining);
+
+    bgf::Player<char> self(name, symbol, bgf::PlayerType::AI);
+
+    int alpha = std::numeric_limits<int>::min();
+    int beta  = std::numeric_limits<int>::max();
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move;
+
+    for (const auto& m : candidates) {
+        sim->update_board(m);
+        int score = minimax(*sim, 1, max_depth, false, alpha, beta, self);
+        sim->undo_move(m);
+
+        if (score > best_score) { best_score = score; best_move = m; }
+        alpha = std::max(alpha, best_score);
+    }
+    return best_move;
+}
+
 // ==================== fiveXOConsoleUI ====================
 
 fiveXOConsoleUI::fiveXOConsoleUI()
@@ -174,8 +299,7 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> fiveXOConsoleUI::setup_players
 			return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
 		
 		case bgf::PlayerType::AI:
-			std::cout << "AI player will be implemented soon, defaulting to random player.\n";
-			return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+    		return std::make_shared<fiveXOMinimaxPlayer>(name, symbol);
 		
 		case bgf::PlayerType::HUMAN:
 		

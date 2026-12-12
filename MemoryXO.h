@@ -27,9 +27,7 @@ public:
 class MemoryXOMinimaxPlayer : public bgf::Player<char> {
 private:
     char opponent_symbol() const;
-    int minimax(bgf::Board<char>& b, int depth, bool maximizing,
-                int alpha, int beta,
-                const bgf::Player<char>& self, const bgf::Player<char>& opp) const;
+    int minimax(bgf::Board<char>& b, int depth, bool maximizing,int alpha, int beta,const bgf::Player<char>& self, const bgf::Player<char>& opp) const;
 
 public:
     MemoryXOMinimaxPlayer(std::string name, char symbol);
@@ -39,7 +37,7 @@ public:
 class MemoryXOConsoleUI : public bgf::ConsoleUI<char> {
 public:
 
-   MemoryXOConsoleUI();
+    MemoryXOConsoleUI();
 
     std::array<std::shared_ptr<bgf::Player<char>>, 2> setup_players() override;
     std::optional<bgf::Move<char>> get_human_move(const bgf::Player<char>& player) override;

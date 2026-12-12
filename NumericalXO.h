@@ -1,13 +1,11 @@
 #pragma once
 
-#include "BoardGame_Framework.h" 
+#include "BoardGame_Framework.h"
 #include <array>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
-#include <set>
-#include <unordered_set>
 
 class NumericalXOBoard : public bgf::Board<char> {
 private:
@@ -25,14 +23,21 @@ public:
     std::vector<bgf::Move<char>> get_valid_moves(char symbol) const override;
 };
 
+class NumericalXOMinimaxPlayer : public bgf::Player<char> {
+private:
+    char opponent_symbol() const;
+    int minimax(bgf::Board<char>& b, bool maximizing, int alpha, int beta,
+                const bgf::Player<char>& self) const;
+
+public:
+    NumericalXOMinimaxPlayer(std::string name, char symbol);
+    std::optional<bgf::Move<char>> choose_move() override;
+};
 
 class NumericalXOConsoleUI : public bgf::ConsoleUI<char> {
-private:
-    static std::set<char> validP1 , validP2;
 public:
     NumericalXOConsoleUI();
 
     std::array<std::shared_ptr<bgf::Player<char>>, 2> setup_players() override;
     std::optional<bgf::Move<char>> get_human_move(const bgf::Player<char>& player) override;
-    friend class NumericalXOBoard;
 };

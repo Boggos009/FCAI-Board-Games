@@ -26,6 +26,18 @@ private:
     static constexpr char BLANK = ' ';
 };
 
+class fiveXOMinimaxPlayer : public bgf::Player<char> {
+private:
+    char opponent_symbol() const;
+    int evaluate(const bgf::Board<char>& b) const;
+    int search_depth(int remaining_moves) const;
+    int minimax(bgf::Board<char>& b, int depth, int max_depth, bool maximizing,int alpha, int beta, const bgf::Player<char>& self) const;
+
+public:
+    fiveXOMinimaxPlayer(std::string name, char symbol);
+    std::optional<bgf::Move<char>> choose_move() override;
+};
+
 class fiveXOConsoleUI : public bgf::ConsoleUI<char> {
 public:
     fiveXOConsoleUI();
