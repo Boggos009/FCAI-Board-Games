@@ -17,21 +17,41 @@ bool infinityXOBoard::update_board(const bgf::Move<char>& move) {
     int y = move.get_y();
     char sym = move.get_symbol();
 
-    if (!in_bounds(x, y) || board[x][y] != BLANK) {
+    if (!in_bounds(x, y) || board[x][y] != BLANK) 
+    {
         return false;
     }
 
     board[x][y] = sym;
     ++n_moves;
-    if(n_moves>=7)
+    history.push_back({ x, y, sym });
+
+    if (n_moves >= 7) 
     {
-        auto[xx,yy] = this->moves.front(); moves.pop_front();
-        board[xx][yy] = BLANK;
+        const Placed& old = history[history.size() - 7];
+        board[old.x][old.y] = BLANK;
     }
-    this->moves.emplace_back(x,y);
     return true;
 }
 
+bool infinityXOBoard::undo_move(const bgf::Move<char>& move) {
+    if (history.empty()) return false;
+
+    const Placed last = history.back();
+    if (last.x != move.get_x() || last.y != move.get_y()) return false;
+
+    board[last.x][last.y] = BLANK;
+
+    if (n_moves >= 7) 
+    {
+        const Placed& old = history[history.size() - 7];
+        board[old.x][old.y] = old.sym;
+    }
+
+    history.pop_back();
+    --n_moves;
+    return true;
+}
 
 bool infinityXOBoard::is_win(const bgf::Player<char>& player) const {
     char s = player.get_symbol();
@@ -57,7 +77,7 @@ std::unique_ptr<bgf::Board<char>> infinityXOBoard::clone() const {
 
 std::vector<bgf::Move<char>> infinityXOBoard::get_valid_moves(char symbol) const {
     std::vector<bgf::Move<char>> moves;
-    moves.reserve(9 - n_moves);
+    moves.reserve(9 - n_moves%7);
 
     for (int i = 0; i < rows; ++i) {
         for (int j = 0; j < columns; ++j) {
@@ -70,6 +90,120 @@ std::vector<bgf::Move<char>> infinityXOBoard::get_valid_moves(char symbol) const
 }
 
 
+// ==================== infinityXOMinimaxPlayer ====================
+
+namespace {
+    constexpr int WIN_SCORE   = 100000;
+    constexpr int EARLY_DEPTH = 10;   // fewer than 6 marks placed (big branching)
+    constexpr int LATE_DEPTH  = 12;   // later only 3 empty cells -> branching is 3
+
+    // Center first, then corners, then edges.
+    void order_moves(std::vector<bgf::Move<char>>& moves) {
+        static const int pri[3][3] = { {1, 2, 1}, {2, 0, 2}, {1, 2, 1} };
+        std::stable_sort(moves.begin(), moves.end(),
+            [](const bgf::Move<char>& a, const bgf::Move<char>& b) {
+                return pri[a.get_x()][a.get_y()] < pri[b.get_x()][b.get_y()];
+            });
+    }
+}
+
+infinityXOMinimaxPlayer::infinityXOMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {
+}
+
+char infinityXOMinimaxPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+// Heuristic at the depth limit: open lines that only one side occupies.
+int infinityXOMinimaxPlayer::evaluate(const bgf::Board<char>& b) const {
+    static const int lines[8][6] = {
+        {0,0, 0,1, 0,2}, {1,0, 1,1, 1,2}, {2,0, 2,1, 2,2},
+        {0,0, 1,0, 2,0}, {0,1, 1,1, 2,1}, {0,2, 1,2, 2,2},
+        {0,0, 1,1, 2,2}, {0,2, 1,1, 2,0}
+    };
+    static const int W[4] = { 0, 1, 5, 0 };
+
+    const auto& m = b.get_board_matrix();
+    const char me = symbol, op = opponent_symbol();
+    int score = 0;
+
+    for (const auto& L : lines) {
+        int mine = 0, theirs = 0;
+        for (int k = 0; k < 3; ++k) {
+            char v = m[L[2 * k]][L[2 * k + 1]];
+            if (v == me) ++mine;
+            else if (v == op) ++theirs;
+        }
+        if (mine > 0 && theirs > 0) continue;
+        score += W[mine] - W[theirs];
+    }
+    if (m[1][1] == me) score += 2;
+    else if (m[1][1] == op) score -= 2;
+    return score;
+}
+
+int infinityXOMinimaxPlayer::minimax(bgf::Board<char>& b, int depth, int max_depth,
+                                     bool maximizing, int alpha, int beta,
+                                     const bgf::Player<char>& self,
+                                     const bgf::Player<char>& opp) const {
+    // Only the player who just moved can have just completed a line.
+    const bgf::Player<char>& mover = maximizing ? opp : self;
+    if (b.is_win(mover))
+        return maximizing ? depth - WIN_SCORE : WIN_SCORE - depth;
+
+    if (depth >= max_depth) return evaluate(b);
+
+    auto moves = b.get_valid_moves(maximizing ? symbol : opponent_symbol());
+    if (moves.empty()) return 0;
+    order_moves(moves);
+
+    int best = maximizing ? std::numeric_limits<int>::min()
+                          : std::numeric_limits<int>::max();
+
+    for (const auto& m : moves) {
+        b.update_board(m);
+        int score = minimax(b, depth + 1, max_depth, !maximizing, alpha, beta, self, opp);
+        b.undo_move(m);
+
+        if (maximizing) { best = std::max(best, score); alpha = std::max(alpha, best); }
+        else            { best = std::min(best, score); beta  = std::min(beta, best); }
+        if (beta <= alpha) break;
+    }
+    return best;
+}
+
+std::optional<bgf::Move<char>> infinityXOMinimaxPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    auto sim = board->clone();
+    if (!sim) return std::nullopt;
+
+    auto candidates = sim->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+    order_moves(candidates);
+
+    const int max_depth = (sim->get_n_moves() < 6) ? EARLY_DEPTH : LATE_DEPTH;
+
+    bgf::Player<char> self(name, symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp("Opponent", opponent_symbol(), bgf::PlayerType::HUMAN);
+
+    int alpha = std::numeric_limits<int>::min();
+    int beta  = std::numeric_limits<int>::max();
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move;
+
+    for (const auto& m : candidates) {
+        sim->update_board(m);
+        int score = minimax(*sim, 1, max_depth, false, alpha, beta, self, opp);
+        sim->undo_move(m);
+
+        if (score > best_score) { best_score = score; best_move = m; }
+        alpha = std::max(alpha, best_score);
+    }
+    return best_move;
+}
 
 // ==================== infinity XOConsoleUI ====================
 
@@ -86,8 +220,7 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> infinityXOConsoleUI::setup_pla
         case bgf::PlayerType::RANDOM:
             return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
         case bgf::PlayerType::AI:
-            std::cout << "Smart AI is not implemented for Infinity Tic-Tac-Toe. Defaulting to Random Computer.\n";
-                return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+            return std::make_shared<infinityXOMinimaxPlayer>(name, symbol);
         case bgf::PlayerType::HUMAN:
         default:
             return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);

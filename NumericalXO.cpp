@@ -5,8 +5,21 @@
 #include "NumericalXO.h"
 
 // ==================== XOBoard ====================
-std::set<char> NumericalXOConsoleUI::validP1;
-std::set<char> NumericalXOConsoleUI::validP2;
+namespace 
+{
+    std::vector<char> available_numbers(const std::vector<std::vector<char>>& m,char player_symbol) {
+        bool used[10] = { false };
+        for (const auto& row : m)
+            for (char c : row)
+                if (c >= '1' && c <= '9') used[c - '0'] = true;
+
+        std::vector<char> res;
+        for (int d = (player_symbol == 'X' ? 1 : 2); d <= 9; d += 2)
+            if (!used[d]) res.push_back(static_cast<char>('0' + d));
+        return res;
+    }
+}
+
 NumericalXOBoard::NumericalXOBoard()
     : bgf::Board<char>(3, 3, BLANK) {
 }
@@ -39,7 +52,7 @@ bool NumericalXOBoard::undo_move(const bgf::Move<char>& move) {
 }
 
 bool NumericalXOBoard::is_win(const bgf::Player<char>& player) const {
-    bool sumR=0 , sumC = 0 , sumD;
+    bool sumR=0 , sumC = 0 , sumD=0;
     for(int i=0;i<rows;i++)
     {
         int sum=0;
@@ -134,29 +147,92 @@ std::unique_ptr<bgf::Board<char>> NumericalXOBoard::clone() const {
     return std::make_unique<NumericalXOBoard>(*this);
 }
 
+
 std::vector<bgf::Move<char>> NumericalXOBoard::get_valid_moves(char symbol) const {
     std::vector<bgf::Move<char>> moves;
-    std::set<char>&valids = (symbol=='O'? NumericalXOConsoleUI::validP2 : NumericalXOConsoleUI::validP1);
-    moves.reserve(valids.size()*(9 - n_moves));
+    std::vector<char> nums = available_numbers(board, symbol);
+    moves.reserve(nums.size() * (9 - n_moves));
 
-    for (int i = 0; i < rows; ++i) {
-        for (int j = 0; j < columns; ++j) {
-            if (board[i][j] == BLANK) {
-                for(auto&pr:valids)
-                    moves.emplace_back(i, j, pr);
-            }
-        }
-    }
+    for (int i = 0; i < rows; ++i)
+        for (int j = 0; j < columns; ++j)
+            if (board[i][j] == BLANK)
+                for (char d : nums)
+                    moves.emplace_back(i, j, d);
     return moves;
 }
 
+
+// ==================== NumericalXOMinimaxPlayer ====================
+
+namespace {
+    constexpr int WIN_SCORE = 100;
+}
+
+NumericalXOMinimaxPlayer::NumericalXOMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {
+}
+
+char NumericalXOMinimaxPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int NumericalXOMinimaxPlayer::minimax(bgf::Board<char>& b, bool maximizing,int alpha, int beta,const bgf::Player<char>& self) const {
+    const int n = b.get_n_moves();
+
+    // Whoever moved last completed the line. If it's the maximizer's turn
+    // now, the opponent just moved, so the AI lost. Scores depend only on how
+    // many moves were played, so faster wins and slower losses are preferred.
+    if (b.is_win(self))  return maximizing ? n - WIN_SCORE : WIN_SCORE - n;
+    if (b.is_draw(self)) return 0;
+
+    auto moves = b.get_valid_moves(maximizing ? symbol : opponent_symbol());
+    if (moves.empty()) return 0;
+
+    int best = maximizing ? std::numeric_limits<int>::min(): std::numeric_limits<int>::max();
+
+    for (const auto& m : moves) {
+        b.update_board(m);
+        int score = minimax(b, !maximizing, alpha, beta, self);
+        b.undo_move(m);
+
+        if (maximizing) { best = std::max(best, score); alpha = std::max(alpha, best); }
+        else            { best = std::min(best, score); beta  = std::min(beta, best); }
+        if (beta <= alpha) break;
+    }
+    return best;
+}
+
+std::optional<bgf::Move<char>> NumericalXOMinimaxPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    auto sim = board->clone();
+    if (!sim) return std::nullopt;
+
+    auto candidates = sim->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    bgf::Player<char> self(name, symbol, bgf::PlayerType::AI);
+
+    int alpha = std::numeric_limits<int>::min();
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move;
+
+    for (const auto& m : candidates) {
+        sim->update_board(m);
+        int score = minimax(*sim, false, alpha, std::numeric_limits<int>::max(), self);
+        sim->undo_move(m);
+
+        if (score > best_score) { best_score = score; best_move = m; }
+        alpha = std::max(alpha, best_score);
+    }
+    return best_move;
+}
 
 // ==================== XOConsoleUI ====================
 
 NumericalXOConsoleUI::NumericalXOConsoleUI()
     : bgf::ConsoleUI<char>(3) {
-        validP1 = {'1','3','5','7','9'};
-        validP2 = {'2','4','6','8'};
 }
 
 
@@ -170,8 +246,7 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> NumericalXOConsoleUI::setup_pl
         case bgf::PlayerType::RANDOM:
             return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
         case bgf::PlayerType::AI:
-            std::cout << "AI player will be implemented soon, defaulting to random player.\n";
-            return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+            return std::make_shared<NumericalXOMinimaxPlayer>(name, symbol);
         case bgf::PlayerType::HUMAN:
         default:
             return std::make_shared<bgf::Player<char>>(name, symbol, bgf::PlayerType::HUMAN);
@@ -185,25 +260,27 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> NumericalXOConsoleUI::setup_pl
 }
 
 std::optional<bgf::Move<char>> NumericalXOConsoleUI::get_human_move(const bgf::Player<char>& player) {
+    static const std::vector<std::vector<char>> empty(3, std::vector<char>(3, ' '));
+    const bgf::Board<char>* b = player.get_board_ptr();
+    std::vector<char> valids = available_numbers(b ? b->get_board_matrix() : empty, player.get_symbol());
+
+    auto show_valids = [&]() {
+        for (char d : valids) std::cout << d << ' ';
+        std::cout << ": ";
+    };
+
     int x, y;
     char num;
-    std::cout << "\n" << player.get_name() << " (" << player.get_symbol()
-        << "), enter x and y (0 to 2)"
-        << " and a number from the following: ";
-    std::set<char> &valids = (player.get_symbol()=='X' ? this->validP1: this->validP2);
-    for(auto&pr: valids)
-        std::cout<<pr<<' ';
-    std::cout<<" : ";
-    
-    while (!(std::cin >> x >> y>>num) || x < 0 || x > 2 || y < 0 || y > 2 || valids.count(num)==false) {
+    std::cout << "\n" << player.get_name() << " (" << player.get_symbol()<< "), enter x and y (0 to 2) and a number from the following: ";
+    show_valids();
+
+    while (!(std::cin >> x >> y >> num) || x < 0 || x > 2 || y < 0 || y > 2 ||
+        std::find(valids.begin(), valids.end(), num) == valids.end()) {
         std::cin.clear();
         std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        std::cout << "Invalid input. Please enter two numbers between 0 and 2";
-        std::cout << " and a number from the following: ";
-        for(auto&pr: valids)
-            std::cout<<pr<<' ';
-        std::cout<<" : ";
+        std::cout << "Invalid input. Please enter two numbers between 0 and 2"<< " and a number from the following: ";
+        show_valids();
     }
-    valids.erase(num);
-    return bgf::Move<char>(x, y,num);
+
+    return bgf::Move<char>(x, y, num);
 }

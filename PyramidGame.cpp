@@ -80,6 +80,78 @@ std::vector<bgf::Move<char>> PyramidBoard::get_valid_moves(char symbol) const {
     return valid;
 }
 
+bool PyramidBoard::undo_move(const bgf::Move<char>& move) {
+    int x = move.get_x();
+    int y = move.get_y();
+
+    if (!is_playable_cell(x, y)) return false;
+    if (board[x][y] == EMPTY_CELL) return false;
+
+    board[x][y] = EMPTY_CELL;
+    --n_moves;
+    return true;
+}
+
+std::unique_ptr<bgf::Board<char>> PyramidBoard::clone() const {
+    return std::make_unique<PyramidBoard>(*this);
+}
+
+// ==================== PyramidMinimaxPlayer ====================
+
+PyramidMinimaxPlayer::PyramidMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {
+}
+
+char PyramidMinimaxPlayer::opponent_symbol() const {
+    return (symbol == 'X') ? 'O' : 'X';
+}
+
+int PyramidMinimaxPlayer::minimax(bgf::Board<char>& b, int depth, bool maximizing,int alpha, int beta,const bgf::Player<char>& self,const bgf::Player<char>& opp) const {
+    // Only the player who just moved can have just completed a line.
+    const bgf::Player<char>& mover = maximizing ? opp : self;
+    if (b.is_win(mover))
+        return maximizing ? depth - 10 : 10 - depth;
+    if (b.is_draw(mover)) return 0;
+
+    int best = maximizing ? std::numeric_limits<int>::min(): std::numeric_limits<int>::max();
+
+    for (const auto& m : b.get_valid_moves(maximizing ? symbol : opponent_symbol())) {
+        b.update_board(m);
+        int score = minimax(b, depth + 1, !maximizing, alpha, beta, self, opp);
+        b.undo_move(m);
+
+        if (maximizing) { best = std::max(best, score); alpha = std::max(alpha, best); }
+        else            { best = std::min(best, score); beta  = std::min(beta, best); }
+        if (beta <= alpha) break;
+    }
+    return best;
+}
+
+std::optional<bgf::Move<char>> PyramidMinimaxPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    auto sim = board->clone();
+    if (!sim) return std::nullopt;
+
+    auto candidates = sim->get_valid_moves(symbol);
+    if (candidates.empty()) return std::nullopt;
+
+    bgf::Player<char> self(name, symbol, bgf::PlayerType::AI);
+    bgf::Player<char> opp("Opponent", opponent_symbol(), bgf::PlayerType::HUMAN);
+
+    int best_score = std::numeric_limits<int>::min();
+    std::optional<bgf::Move<char>> best_move;
+
+    for (const auto& m : candidates) {
+        sim->update_board(m);
+        int score = minimax(*sim, 1, false,std::numeric_limits<int>::min(),std::numeric_limits<int>::max(), self, opp);
+        sim->undo_move(m);
+        if (score > best_score) { best_score = score; best_move = m; }
+    }
+    return best_move;
+}
+
 PyramidConsoleUI::PyramidConsoleUI() : bgf::ConsoleUI<char>(2) {}
 
 void PyramidConsoleUI::display_board_matrix(const std::vector<std::vector<char>>& matrix) const {
@@ -107,8 +179,10 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> PyramidConsoleUI::setup_player
 
         if (type == bgf::PlayerType::RANDOM) {
             players[i] = std::make_shared<bgf::RandomPlayer<char>>(name, symbols[i]);
+        } else if (type == bgf::PlayerType::AI) {
+            players[i] = std::make_shared<PyramidMinimaxPlayer>(name, symbols[i]);
         } else {
-            players[i] = std::make_shared<bgf::Player<char>>(name, symbols[i], type);
+            players[i] = std::make_shared<bgf::Player<char>>(name, symbols[i], bgf::PlayerType::HUMAN);
         }
     }
 
@@ -117,8 +191,7 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> PyramidConsoleUI::setup_player
 
 std::optional<bgf::Move<char>> PyramidConsoleUI::get_human_move(const bgf::Player<char>& player) {
     int r, c;
-    std::cout << player.get_name() << " (" << player.get_symbol()
-              << ") enter move [row col]: ";
+    std::cout << player.get_name() << " (" << player.get_symbol()<< ") enter move [row col]: ";
 
     if (!(std::cin >> r >> c)) {
         std::cin.clear();

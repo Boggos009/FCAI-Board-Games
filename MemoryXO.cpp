@@ -100,10 +100,8 @@ char MemoryXOMinimaxPlayer::opponent_symbol() const {
     return (symbol == 'X') ? 'O' : 'X';
 }
 
-int MemoryXOMinimaxPlayer::minimax(bgf::Board<char>& b, int depth, bool maximizing,
-                                    int alpha, int beta,
-                                    const bgf::Player<char>& self,
-                                    const bgf::Player<char>& opp) const {
+int MemoryXOMinimaxPlayer::minimax(bgf::Board<char>& b, int depth, bool maximizing,int alpha, int beta,const bgf::Player<char>& self,const bgf::Player<char>& opp) const 
+{
     if (b.is_win(self)) return 10 - depth;
     if (b.is_win(opp))  return depth - 10;
     if (b.is_draw(self)) return 0;
