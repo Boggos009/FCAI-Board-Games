@@ -8,6 +8,7 @@
 #include "PyramidGame.h"
 #include "MisereXO.h"
 #include <iostream>
+#include "WordXO.h"
 
 //1
 void playSUS()
@@ -37,7 +38,11 @@ void play5x5()
 //4
 void playWord()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto ui = std::make_shared<WordXOConsoleUI>();
+    auto board = std::make_shared<WordXOBoard>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
     system("pause");
 }
 
