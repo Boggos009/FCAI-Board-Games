@@ -126,7 +126,19 @@ void playMemory()
 
 
 
+int runGui();   // defined in gui_main.cpp
+
 int main() {
+    std::cout << "1. Console\n2. GUI\nChoose: ";
+    int mode = 0;
+    while (!(std::cin >> mode) || (mode != 1 && mode != 2)) {
+        if (std::cin.eof()) return 0;
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        std::cout << "Enter 1 or 2: ";
+    }
+    if (mode == 2) return runGui();
+
     while (true) {
         std::cout << "\n==============================\n"
             << "   FCAI Board Games Menu\n"
