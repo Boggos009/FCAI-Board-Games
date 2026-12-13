@@ -1,412 +1,298 @@
-// GUI for FCAI Board Games (SFML 3). Uses the same Board / Player / GameEngine classes as the console.
-#include <SFML/Graphics.hpp>
+// Windows GUI (Win32 API) for the board games.
+// It only draws buttons and sends clicks to the same GameEngine that the console uses.
+#define NOMINMAX
+#include <windows.h>
 
 #include "BoardGame_Framework.h"
+#include "SUS_Game.h"
+#include "FourInRow_Game.h"
+#include "fiveXO.h"
+#include "WordXO.h"
+#include "MisereXO.h"
+#include "DiamondXO.h"
+#include "FourByFourGame.h"
+#include "PyramidGame.h"
 #include "NumericalXO.h"
 #include "InfinityXO.h"
 #include "MemoryXO.h"
-#include "fiveXO.h"
-#include "FourByFourGame.h"
-#include "PyramidGame.h"
-#include "MisereXO.h"
-#include "DiamondXO.h"
-#include "WordXO.h"
-#include "SUS_Game.h"
-#include "FourInRow_Game.h"
 
-#include <algorithm>
-#include <chrono>
-#include <cstdlib>
-#include <filesystem>
-#include <functional>
-#include <future>
-#include <iostream>
-#include <thread>
+#include <memory>
+#include <string>
 
 using BoardPtr  = std::shared_ptr<bgf::Board<char>>;
 using PlayerPtr = std::shared_ptr<bgf::Player<char>>;
-using MaybeMove = std::optional<bgf::Move<char>>;
 
-// ==================== Games list ====================
+// ---------- the list of games ----------
 
-enum class Input { PLACE, LETTER, NUMBER, SLIDE, DROP };
+// make a new board / a new smart player of any type
+template <class B> BoardPtr newBoard() { return std::make_shared<B>(); }
+template <class P> PlayerPtr newAI(std::string name, char symbol) { return std::make_shared<P>(name, symbol); }
 
-struct GameInfo {
-    std::string title;
-    std::string rules;
-    Input input;
-    std::function<BoardPtr()> make_board;                  // empty = not implemented yet
-    std::function<PlayerPtr(std::string, char)> make_ai;   // empty = no smart AI
-    std::string symbols = "XO";                            // player 1, player 2
+struct Game {
+    const char* title;
+    BoardPtr (*board)();
+    PlayerPtr (*ai)(std::string, char);   // nullptr = this game has no smart AI
 };
 
-template <class B> BoardPtr board_of() { return std::make_shared<B>(); }
-template <class P> PlayerPtr ai_of(std::string n, char s) { return std::make_shared<P>(n, s); }
-
-static const std::vector<GameInfo> GAMES = {
-    {"SUS", "Each S-U-S line is a point. Most points wins", Input::PLACE,
-        board_of<SUSBoard>, ai_of<SUSSmartPlayer>, "SU"},
-    {"Four-in-a-row", "Click a column. Four in a row wins", Input::DROP,
-        board_of<FourInRowBoard>, ai_of<FourInRowSmartPlayer>},
-    {"5x5 Tic-Tac-Toe", "Most three-in-a-rows after 24 moves wins", Input::PLACE,
-        board_of<fiveXO>, ai_of<fiveXOMinimaxPlayer>},
-    {"Word Tic-Tac-Toe", "Complete a 3-letter word to win. Click a cell, then a letter", Input::LETTER,
-        board_of<WordXOBoard>, {}},
-    {"Misere Tic-Tac-Toe", "Three in a row LOSES", Input::PLACE,
-        board_of<misereXOBoard>, ai_of<misereXOMinimaxPlayer>},
-    {"Diamond Tic-Tac-Toe", "Make a line of 3 and a line of 4 in different directions", Input::PLACE,
-        board_of<DiamondXOBoard>, ai_of<DiamondXOMinimaxPlayer>},
-    {"4x4 Tic-Tac-Toe", "Click your piece, then an empty neighbour. Three in a row wins", Input::SLIDE,
-        board_of<FourByFourBoard>, ai_of<FourByFourMinimaxPlayer>},
-    {"Pyramid Tic-Tac-Toe", "Three in a row wins", Input::PLACE,
-        board_of<PyramidBoard>, ai_of<PyramidMinimaxPlayer>},
-    {"Numerical Tic-Tac-Toe", "X uses odd, O uses even. A line summing to 15 wins", Input::NUMBER,
-        board_of<NumericalXOBoard>, ai_of<NumericalXOMinimaxPlayer>},
-    {"Infinity Tic-Tac-Toe", "Only the last 6 marks stay on the board", Input::PLACE,
-        board_of<infinityXOBoard>, ai_of<infinityXOMinimaxPlayer>},
-    {"Memory Tic-Tac-Toe", "Marks are hidden. Remember where they are!", Input::PLACE,
-        board_of<MemoryXOBoard>, ai_of<MemoryXOMinimaxPlayer>},
+const Game GAMES[] = {
+    {"SUS",                   newBoard<SUSBoard>,         newAI<SUSSmartPlayer>},
+    {"Four-in-a-row",         newBoard<FourInRowBoard>,   newAI<FourInRowSmartPlayer>},
+    {"5x5 Tic-Tac-Toe",       newBoard<fiveXO>,           newAI<fiveXOMinimaxPlayer>},
+    {"Word Tic-Tac-Toe",      newBoard<WordXOBoard>,      nullptr},
+    {"Misere Tic-Tac-Toe",    newBoard<misereXOBoard>,    newAI<misereXOMinimaxPlayer>},
+    {"Diamond Tic-Tac-Toe",   newBoard<DiamondXOBoard>,   newAI<DiamondXOMinimaxPlayer>},
+    {"4x4 Tic-Tac-Toe",       newBoard<FourByFourBoard>,  newAI<FourByFourMinimaxPlayer>},
+    {"Pyramid Tic-Tac-Toe",   newBoard<PyramidBoard>,     newAI<PyramidMinimaxPlayer>},
+    {"Numerical Tic-Tac-Toe", newBoard<NumericalXOBoard>, newAI<NumericalXOMinimaxPlayer>},
+    {"Infinity Tic-Tac-Toe",  newBoard<infinityXOBoard>,  newAI<infinityXOMinimaxPlayer>},
+    {"Memory Tic-Tac-Toe",    newBoard<MemoryXOBoard>,    newAI<MemoryXOMinimaxPlayer>},
 };
+const int GAME_COUNT = sizeof(GAMES) / sizeof(GAMES[0]);
+enum GameIndex { GAME_SUS = 0, GAME_FOUR = 1, GAME_WORD = 3, GAME_4X4 = 6, GAME_NUMERICAL = 8 };
 
-// ==================== Drawing helpers ====================
+// ---------- button IDs (each range is one kind of button) ----------
+const int ID_GAME = 100;    // + game index
+const int ID_START = 200, ID_BACK = 201, ID_RESTART = 202;
+const int ID_CELL = 300;    // + row * 10 + column
+const int ID_CHOICE = 500;  // + the letter or digit
+const int ID_NAME = 600;    // + player index
+const int ID_TYPE = 610;    // + player index
 
-const sf::Color BG(18, 22, 36), PANEL(34, 41, 64), ACCENT(64, 120, 242), TEXT(236, 240, 250),
-                MUTED(140, 148, 170), XCOL(255, 107, 107), OCOL(78, 205, 196), GOLD(255, 200, 87);
+// ---------- current state ----------
+HWND window;
+int game = -1;                  // index in GAMES
+bool playing = false;
+BoardPtr board;
+PlayerPtr players[2];
+std::unique_ptr<bgf::GameEngine<char>> engine;
+std::string names[2] = {"Player 1", "Player 2"};
+int types[2] = {0, 0};          // 0 = human, 1 = random, 2 = smart AI
+int selRow = -1, selCol = -1;   // selected cell (Word, Numerical, 4x4)
 
-struct Button {
-    sf::FloatRect area;
-    std::function<void()> on_click;
-};
+// ---------- helpers ----------
 
-class App {
-    sf::RenderWindow window;
-    sf::Font font;
-    std::vector<Button> buttons;   // rebuilt every frame
+HWND addControl(const char* type, const std::string& text, int x, int y, int w, int h,
+                int id = 0, DWORD style = 0) {
+    HWND control = CreateWindowA(type, text.c_str(), WS_CHILD | WS_VISIBLE | style,
+                                 x, y, w, h, window, (HMENU)(INT_PTR)id, nullptr, nullptr);
+    SendMessageA(control, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+    return control;
+}
 
-    enum class Screen { MENU, SETUP, PLAY } screen = Screen::MENU;
-    const GameInfo* game = nullptr;
+void clearWindow() {
+    while (HWND child = GetWindow(window, GW_CHILD)) DestroyWindow(child);
+}
 
-    // setup screen
-    std::string names[2] = {"Player 1", "Player 2"};
-    int types[2] = {0, 0};          // 0 human, 1 random, 2 smart AI
-    int editing = -1;               // which name box is being typed in
+char symbolOf(int player) {
+    if (game == GAME_SUS) return player == 0 ? 'S' : 'U';
+    return player == 0 ? 'X' : 'O';
+}
 
-    // play screen
-    BoardPtr board;
-    PlayerPtr players[2];
-    std::unique_ptr<bgf::GameEngine<char>> engine;
-    std::future<MaybeMove> thinking;
-    sf::Clock ai_delay;
-    std::optional<std::pair<int, int>> selected;
+bool gameOver() { return engine->get_status() != bgf::GameStatus::IN_PROGRESS; }
 
-    void text(const std::string& s, unsigned size, sf::Vector2f center, sf::Color color = TEXT) {
-        sf::Text t(font, s, size);
-        const auto b = t.getLocalBounds();
-        t.setOrigin({b.position.x + b.size.x / 2.f, b.position.y + b.size.y / 2.f});
-        t.setPosition(center);
-        t.setFillColor(color);
-        window.draw(t);
+bool humanTurn() {
+    return !gameOver() && engine->get_current_player().get_type() == bgf::PlayerType::HUMAN;
+}
+
+// ---------- screens ----------
+
+void showMenu() {
+    playing = false;
+    clearWindow();
+    addControl("STATIC", "FCAI Board Games", 0, 20, 600, 20, 0, SS_CENTER);
+    for (int i = 0; i < GAME_COUNT; ++i)
+        addControl("BUTTON", GAMES[i].title, 175, 55 + i * 42, 250, 36, ID_GAME + i);
+}
+
+void showSetup() {
+    playing = false;
+    clearWindow();
+    addControl("STATIC", GAMES[game].title, 0, 30, 600, 20, 0, SS_CENTER);
+
+    for (int i = 0; i < 2; ++i) {
+        const int y = 90 + i * 90;
+        addControl("STATIC", "Player " + std::to_string(i + 1) + " (" + symbolOf(i) + ")",
+                   150, y, 300, 20);
+        addControl("EDIT", names[i], 150, y + 25, 170, 26, ID_NAME + i, WS_BORDER | ES_AUTOHSCROLL);
+
+        HWND list = addControl("COMBOBOX", "", 330, y + 25, 120, 120, ID_TYPE + i, CBS_DROPDOWNLIST);
+        SendMessageA(list, CB_ADDSTRING, 0, (LPARAM)"Human");
+        SendMessageA(list, CB_ADDSTRING, 0, (LPARAM)"Random");
+        if (GAMES[game].ai) SendMessageA(list, CB_ADDSTRING, 0, (LPARAM)"Smart AI");
+        if (types[i] == 2 && !GAMES[game].ai) types[i] = 0;
+        SendMessageA(list, CB_SETCURSEL, types[i], 0);
     }
+    addControl("BUTTON", "Back", 150, 300, 140, 36, ID_BACK);
+    addControl("BUTTON", "Start", 310, 300, 140, 36, ID_START);
+}
 
-    void box(sf::FloatRect r, sf::Color fill, sf::Color outline = sf::Color::Transparent) {
-        sf::RectangleShape s(r.size);
-        s.setPosition(r.position);
-        s.setFillColor(fill);
-        s.setOutlineColor(outline);
-        s.setOutlineThickness(outline == sf::Color::Transparent ? 0.f : 3.f);
-        window.draw(s);
-    }
+// Draws the whole play screen again from the board
+void showBoard() {
+    clearWindow();
+    addControl("BUTTON", "Menu", 10, 10, 80, 30, ID_BACK);
+    addControl("BUTTON", "Restart", 500, 10, 80, 30, ID_RESTART);
+    addControl("STATIC", GAMES[game].title, 100, 18, 390, 20, 0, SS_CENTER);
 
-    void button(sf::FloatRect r, const std::string& label, std::function<void()> fn,
-                sf::Color fill = PANEL, unsigned size = 22) {
-        const auto mouse = window.mapPixelToCoords(sf::Mouse::getPosition(window));
-        const bool hover = fn && r.contains(mouse);
-        box(r, fill, hover ? TEXT : sf::Color::Transparent);
-        text(label, size, r.getCenter(), fn ? TEXT : MUTED);
-        if (fn) buttons.push_back({r, fn});
-    }
+    std::string status;
+    if (gameOver())
+        status = engine->get_status_message();
+    else
+        status = engine->get_current_player().get_name() + "'s turn (" +
+                 engine->get_current_player().get_symbol() + ")";
+    if (const auto* sus = dynamic_cast<const SUSBoard*>(board.get()))
+        status += "     Score  S: " + std::to_string(sus->get_score('S')) +
+                  "  U: " + std::to_string(sus->get_score('U'));
+    addControl("STATIC", status, 0, 55, 600, 20, 0, SS_CENTER);
 
-    // ---------------- game flow ----------------
+    // Memory game hides the marks until the game ends
+    const auto cells = gameOver() ? board->get_board_matrix() : board->get_display_matrix();
+    const int size = 60;
+    const int left = (600 - board->get_columns() * size) / 2;
 
-    void start_game() {
-        board = game->make_board();
-        const std::string& symbols = game->symbols;
-        for (int i = 0; i < 2; ++i) {
-            const std::string name = names[i].empty() ? "Player " + std::to_string(i + 1) : names[i];
-            if (types[i] == 2 && game->make_ai)
-                players[i] = game->make_ai(name, symbols[i]);
-            else if (types[i] == 1)
-                players[i] = std::make_shared<bgf::RandomPlayer<char>>(name, symbols[i]);
-            else
-                players[i] = std::make_shared<bgf::Player<char>>(name, symbols[i], bgf::PlayerType::HUMAN);
-        }
-        engine = std::make_unique<bgf::GameEngine<char>>(
-            board, std::array<PlayerPtr, 2>{players[0], players[1]});
-        thinking = {};
-        selected.reset();
-        editing = -1;
-        ai_delay.restart();
-        screen = Screen::PLAY;
-    }
+    for (int r = 0; r < board->get_rows(); ++r) {
+        for (int c = 0; c < board->get_columns(); ++c) {
+            const char value = cells[r][c];
+            if (value == '#') continue;   // not part of the board
 
-    int turn() const { return &engine->get_current_player() == players[0].get() ? 0 : 1; }
-
-    bool human_turn() const {
-        return engine->get_status() == bgf::GameStatus::IN_PROGRESS &&
-               engine->get_current_player().get_type() == bgf::PlayerType::HUMAN;
-    }
-
-    // The AI thinks on another thread so the window never freezes.
-    void update_ai() {
-        if (screen != Screen::PLAY || engine->get_status() != bgf::GameStatus::IN_PROGRESS || human_turn())
-            return;
-
-        if (!thinking.valid()) {
-            if (ai_delay.getElapsedTime().asSeconds() < 0.5f) return;
-            PlayerPtr p = players[turn()];
-            BoardPtr b = board;   // keeps the board alive if the user leaves the game
-            std::packaged_task<MaybeMove()> task([p, b] { return p->choose_move(); });
-            thinking = task.get_future();
-            std::thread(std::move(task)).detach();
-        } else if (thinking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-            if (const MaybeMove move = thinking.get()) engine->submit_move(*move);
-            ai_delay.restart();
-        }
-    }
-
-    void play(const bgf::Move<char>& move) {
-        if (engine->submit_move(move)) ai_delay.restart();
-        selected.reset();
-    }
-
-    void click_cell(int r, int c) {
-        if (!human_turn()) return;
-        const char sym = engine->get_current_player().get_symbol();
-        const char cell = board->get_cell(r, c);
-
-        switch (game->input) {
-        case Input::PLACE:
-            play(bgf::Move<char>(r, c, sym));
-            break;
-        case Input::DROP: {   // the mark falls to the lowest empty cell of the column
-            const auto* four = dynamic_cast<const FourInRowBoard*>(board.get());
-            const int row = four ? four->lowest_empty_row(c) : -1;
-            if (row >= 0) play(bgf::Move<char>(row, c, sym));
-            break;
-        }
-        case Input::LETTER:
-        case Input::NUMBER:
-            if (cell == ' ') selected = std::make_pair(r, c);
-            break;
-        case Input::SLIDE:
-            if (cell == sym) selected = std::make_pair(r, c);
-            else if (selected) {
-                const auto [fr, fc] = *selected;
-                if (std::abs(r - fr) + std::abs(c - fc) == 1 && cell == ' ')
-                    play(bgf::Move<char>(r, c, sym, fr, fc));
-            }
-            break;
+            std::string text;
+            if (value != ' ' && value != '.') text = value;
+            if (r == selRow && c == selCol) text = "[" + text + "]";
+            addControl("BUTTON", text, left + c * size, 90 + r * size, size - 4, size - 4,
+                       ID_CELL + r * 10 + c);
         }
     }
 
-    // Letters or numbers the current player may put in the selected cell.
-    std::string choices() const {
-        if (game->input == Input::LETTER) return "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        std::string out;
-        const int first = engine->get_current_player().get_symbol() == 'X' ? 1 : 2;
-        for (int d = first; d <= 9; d += 2) {
-            const char ch = static_cast<char>('0' + d);
-            bool used = false;
-            for (const auto& row : board->get_board_matrix())
-                used = used || std::count(row.begin(), row.end(), ch) > 0;
-            if (!used) out += ch;
+    // letters or numbers to pick from, after a cell is selected
+    if (selRow >= 0 && humanTurn() && (game == GAME_WORD || game == GAME_NUMERICAL)) {
+        std::string choices;
+        if (game == GAME_WORD) {
+            for (char ch = 'A'; ch <= 'Z'; ++ch) choices += ch;
+        } else {
+            for (const auto& move : board->get_valid_moves(engine->get_current_player().get_symbol()))
+                if (move.get_x() == selRow && move.get_y() == selCol) choices += move.get_symbol();
         }
-        return out;
+        for (int i = 0; i < (int)choices.size(); ++i)
+            addControl("BUTTON", std::string(1, choices[i]), 40 + (i % 13) * 40,
+                       540 + (i / 13) * 36, 36, 32, ID_CHOICE + choices[i]);
     }
+}
 
-    // ---------------- screens ----------------
+// ---------- game actions ----------
 
-    void draw_menu() {
-        text("FCAI Board Games", 46, {450, 60});
-        for (std::size_t i = 0; i < GAMES.size(); ++i) {
-            const GameInfo& g = GAMES[i];
-            const sf::FloatRect r({60.f + (i % 2) * 400.f, 130.f + (i / 2) * 78.f}, {380.f, 62.f});
-            if (g.make_board)
-                button(r, g.title, [this, &g] { game = &g; editing = -1; screen = Screen::SETUP; });
-            else
-                button(r, g.title + " (soon)", {});
-        }
-        button({{460, 520}, {380, 62}}, "Exit", [this] { window.close(); }, sf::Color(120, 50, 60));
-    }
-
-    void draw_setup() {
-        text(game->title, 40, {450, 60});
-        text(game->rules, 20, {450, 108}, MUTED);
-
-        const char* labels[3] = {"Human", "Random", "Smart AI"};
-        for (int i = 0; i < 2; ++i) {
-            const float y = 170.f + i * 190.f;
-            text("Player " + std::to_string(i + 1) + " (" + game->symbols[i] + ")", 26, {450, y}, i == 0 ? XCOL : OCOL);
-
-            const sf::FloatRect name_box({250, y + 28}, {400, 48});
-            box(name_box, PANEL, editing == i ? ACCENT : sf::Color::Transparent);
-            text(names[i] + (editing == i ? "_" : ""), 22, name_box.getCenter());
-            buttons.push_back({name_box, [this, i] { editing = i; }});
-
-            for (int t = 0; t < 3; ++t) {
-                const bool available = t != 2 || static_cast<bool>(game->make_ai);
-                if (types[i] == 2 && !game->make_ai) types[i] = 1;
-                button({{250.f + t * 137.f, y + 92}, {126, 48}}, labels[t],
-                       available ? std::function<void()>([this, i, t] { types[i] = t; editing = -1; })
-                                 : std::function<void()>(),
-                       types[i] == t ? ACCENT : PANEL, 20);
-            }
-        }
-
-        if (game->input == Input::LETTER && !std::filesystem::exists("dic.txt"))
-            text("dic.txt not found - no word can win!", 20, {450, 540}, GOLD);
-
-        button({{250, 580}, {190, 56}}, "Back", [this] { screen = Screen::MENU; });
-        button({{460, 580}, {190, 56}}, "Start", [this] { start_game(); }, ACCENT);
-    }
-
-    void draw_play() {
-        const bool over = engine->get_status() != bgf::GameStatus::IN_PROGRESS;
-        const auto& current = engine->get_current_player();
-
-        text(game->title, 32, {450, 34});
-        text(game->rules, 18, {450, 70}, MUTED);
-
-        if (over)
-            text(engine->get_status_message(), 30, {450, 112}, GOLD);
+void startGame() {
+    board = GAMES[game].board();
+    for (int i = 0; i < 2; ++i) {
+        if (types[i] == 2)
+            players[i] = GAMES[game].ai(names[i], symbolOf(i));
+        else if (types[i] == 1)
+            players[i] = std::make_shared<bgf::RandomPlayer<char>>(names[i], symbolOf(i));
         else
-            text(current.get_name() + " (" + current.get_symbol() + ")" +
-                     (thinking.valid() ? " is thinking..." : "'s turn"),
-                 26, {450, 112}, current.get_symbol() == game->symbols[0] ? XCOL : OCOL);
-
-        if (const auto* sus = dynamic_cast<const SUSBoard*>(board.get()))
-            text("Score   S: " + std::to_string(sus->get_score('S')) +
-                     "    U: " + std::to_string(sus->get_score('U')), 24, {450, 620});
-
-        // Memory game: marks stay hidden until the game ends
-        const auto matrix = over ? board->get_board_matrix() : board->get_display_matrix();
-        const int rows = board->get_rows(), cols = board->get_columns();
-        const float cell = std::min(440.f / rows, 600.f / cols);
-        const float left = 450.f - cols * cell / 2.f, top = 145.f;
-
-        for (int r = 0; r < rows; ++r) {
-            for (int c = 0; c < cols; ++c) {
-                const char v = matrix[r][c];
-                if (v == '#') continue;   // not part of the board
-
-                const sf::FloatRect area({left + c * cell + 4, top + r * cell + 4}, {cell - 8, cell - 8});
-                const bool chosen = selected && selected->first == r && selected->second == c;
-                box(area, PANEL, chosen ? GOLD : sf::Color::Transparent);
-
-                if (game->input == Input::SLIDE && selected &&
-                    std::abs(r - selected->first) + std::abs(c - selected->second) == 1 && v == ' ')
-                    box(area, sf::Color(255, 200, 87, 60));
-
-                sf::Color color = v == game->symbols[0] ? XCOL : v == game->symbols[1] ? OCOL : TEXT;
-                if (game->input == Input::NUMBER) color = (v - '0') % 2 ? XCOL : OCOL;
-                if (v != ' ' && v != '.')   // Four-in-a-row uses '.' for empty
-                    text(std::string(1, v), static_cast<unsigned>(cell * 0.55f), area.getCenter(), color);
-
-                buttons.push_back({area, [this, r, c] { click_cell(r, c); }});
-            }
-        }
-
-        // letter / number picker
-        if (selected && human_turn() &&
-            (game->input == Input::LETTER || game->input == Input::NUMBER)) {
-            const std::string list = choices();
-            const int per_row = 13;
-            for (int i = 0; i < static_cast<int>(list.size()); ++i) {
-                const int in_row = std::min<int>(per_row, static_cast<int>(list.size()) - i / per_row * per_row);
-                const float x = 450.f - in_row * 27.f + (i % per_row) * 54.f;
-                const char ch = list[i];
-                button({{x, 595.f + (i / per_row) * 50.f}, {48, 44}}, std::string(1, ch),
-                       [this, ch] { play(bgf::Move<char>(selected->first, selected->second, ch)); },
-                       ACCENT);
-            }
-        }
-
-        button({{20, 20}, {110, 44}}, "Menu", [this] { thinking = {}; screen = Screen::MENU; }, PANEL, 20);
-        button({{770, 20}, {110, 44}}, "Restart", [this] { start_game(); }, PANEL, 20);
+            players[i] = std::make_shared<bgf::Player<char>>(names[i], symbolOf(i), bgf::PlayerType::HUMAN);
     }
+    engine = std::make_unique<bgf::GameEngine<char>>(board, std::array<PlayerPtr, 2>{players[0], players[1]});
+    selRow = selCol = -1;
+    playing = true;
+    showBoard();
+}
 
-    // ---------------- events ----------------
-
-    void handle(const sf::Event& event) {
-        if (event.is<sf::Event::Closed>()) window.close();
-
-        if (const auto* m = event.getIf<sf::Event::MouseButtonPressed>()) {
-            if (m->button != sf::Mouse::Button::Left) return;
-            editing = -1;
-            const auto pos = window.mapPixelToCoords(m->position);
-            for (auto it = buttons.rbegin(); it != buttons.rend(); ++it) {
-                if (it->area.contains(pos)) {
-                    const auto action = it->on_click;
-                    action();
-                    break;
-                }
-            }
-        }
-
-        if (const auto* t = event.getIf<sf::Event::TextEntered>()) {
-            const char32_t ch = t->unicode;
-            if (screen == Screen::SETUP && editing >= 0) {
-                std::string& name = names[editing];
-                if (ch == 8 && !name.empty()) name.pop_back();
-                else if (ch >= 32 && ch < 127 && name.size() < 20) name += static_cast<char>(ch);
-            } else if (screen == Screen::PLAY && selected && human_turn() && ch < 127) {
-                const char up = static_cast<char>(std::toupper(static_cast<int>(ch)));
-                if ((game->input == Input::LETTER || game->input == Input::NUMBER) &&
-                    choices().find(up) != std::string::npos)
-                    play(bgf::Move<char>(selected->first, selected->second, up));
-            }
-        }
+void readSetup() {
+    for (int i = 0; i < 2; ++i) {
+        char text[32] = "";
+        GetDlgItemTextA(window, ID_NAME + i, text, sizeof(text));
+        names[i] = text[0] ? text : "Player " + std::to_string(i + 1);
+        types[i] = (int)SendDlgItemMessageA(window, ID_TYPE + i, CB_GETCURSEL, 0, 0);
     }
+}
 
-public:
-    App() : window(sf::VideoMode({900, 700}), "FCAI Board Games", sf::Style::Titlebar | sf::Style::Close) {
-        window.setFramerateLimit(60);
-    }
+void makeMove(const bgf::Move<char>& move) {
+    engine->submit_move(move);   // the engine checks the move and the winner
+    selRow = selCol = -1;
+    showBoard();
+}
 
-    bool load_font() {
-        for (const char* path : {"font.ttf",
-                                 "C:/Windows/Fonts/segoeui.ttf",
-                                 "C:/Windows/Fonts/arial.ttf",
-                                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                                 "/System/Library/Fonts/Supplemental/Arial.ttf"}) {
-            if (std::filesystem::exists(path) && font.openFromFile(path)) return true;
+void clickCell(int r, int c) {
+    if (!humanTurn()) return;
+    const char symbol = engine->get_current_player().get_symbol();
+
+    if (game == GAME_WORD || game == GAME_NUMERICAL) {          // select the cell first
+        if (board->get_cell(r, c) != ' ') return;
+        selRow = r;
+        selCol = c;
+        showBoard();
+    } else if (game == GAME_4X4) {                // select a piece, then where to move it
+        if (board->get_cell(r, c) == symbol) {
+            selRow = r;
+            selCol = c;
+            showBoard();
+        } else if (selRow >= 0) {
+            makeMove(bgf::Move<char>(r, c, symbol, selRow, selCol));
         }
-        return false;
+    } else if (game == GAME_FOUR) {                        // the mark falls to the bottom
+        const auto* four = dynamic_cast<const FourInRowBoard*>(board.get());
+        const int row = four->lowest_empty_row(c);
+        if (row >= 0) makeMove(bgf::Move<char>(row, c, symbol));
+    } else {
+        makeMove(bgf::Move<char>(r, c, symbol));
     }
+}
 
-    void run() {
-        while (window.isOpen()) {
-            while (const std::optional event = window.pollEvent()) handle(*event);
-            if (!window.isOpen()) break;
+// ---------- Windows messages ----------
 
-            update_ai();
+LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_COMMAND: {               // a button was clicked
+        if (HIWORD(wParam) != BN_CLICKED) return 0;
+        const int id = LOWORD(wParam);
 
-            window.clear(BG);
-            buttons.clear();
-            if (screen == Screen::MENU) draw_menu();
-            else if (screen == Screen::SETUP) draw_setup();
-            else draw_play();
-            window.display();
+        if (id >= ID_GAME && id < ID_GAME + GAME_COUNT) {
+            game = id - ID_GAME;
+            showSetup();
+        } else if (id == ID_START) {
+            readSetup();
+            startGame();
+        } else if (id == ID_RESTART) {
+            startGame();
+        } else if (id == ID_BACK) {
+            showMenu();
+        } else if (id >= ID_CELL && id < ID_CHOICE) {
+            clickCell((id - ID_CELL) / 10, (id - ID_CELL) % 10);
+        } else if (id >= ID_CHOICE && id < ID_NAME) {
+            makeMove(bgf::Move<char>(selRow, selCol, (char)(id - ID_CHOICE)));
         }
+        return 0;
     }
-};
+    case WM_TIMER:                   // every half second: let the computer play
+        if (playing && !gameOver() && !humanTurn() && engine->step_ai())
+            showBoard();
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(hwnd, message, wParam, lParam);
+}
 
 int runGui() {
-    App app;
-    if (!app.load_font()) {
-        std::cerr << "No font found. Put a font.ttf file next to the program.\n";
-        return 1;
+    WNDCLASSA wc = {};
+    wc.lpfnWndProc = windowProc;
+    wc.hInstance = GetModuleHandleA(nullptr);
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = "BoardGames";
+    RegisterClassA(&wc);
+
+    window = CreateWindowA("BoardGames", "FCAI Board Games",
+                           WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                           CW_USEDEFAULT, CW_USEDEFAULT, 616, 660,
+                           nullptr, nullptr, wc.hInstance, nullptr);
+    showMenu();
+    ShowWindow(window, SW_SHOW);
+    SetTimer(window, 1, 500, nullptr);
+
+    MSG msg;
+    while (GetMessageA(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
     }
-    app.run();
     return 0;
 }
