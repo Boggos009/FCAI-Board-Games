@@ -11,6 +11,8 @@
 #include "MisereXO.h"
 #include "DiamondXO.h"
 #include "WordXO.h"
+#include "SUS_Game.h"
+#include "FourInRow_Game.h"
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +29,7 @@ using MaybeMove = std::optional<bgf::Move<char>>;
 
 // ==================== Games list ====================
 
-enum class Input { PLACE, LETTER, NUMBER, SLIDE };
+enum class Input { PLACE, LETTER, NUMBER, SLIDE, DROP };
 
 struct GameInfo {
     std::string title;
@@ -35,14 +37,17 @@ struct GameInfo {
     Input input;
     std::function<BoardPtr()> make_board;                  // empty = not implemented yet
     std::function<PlayerPtr(std::string, char)> make_ai;   // empty = no smart AI
+    std::string symbols = "XO";                            // player 1, player 2
 };
 
 template <class B> BoardPtr board_of() { return std::make_shared<B>(); }
 template <class P> PlayerPtr ai_of(std::string n, char s) { return std::make_shared<P>(n, s); }
 
 static const std::vector<GameInfo> GAMES = {
-    {"SUS", "", Input::PLACE, {}, {}},
-    {"Four-in-a-row", "", Input::PLACE, {}, {}},
+    {"SUS", "Each S-U-S line is a point. Most points wins", Input::PLACE,
+        board_of<SUSBoard>, ai_of<SUSSmartPlayer>, "SU"},
+    {"Four-in-a-row", "Click a column. Four in a row wins", Input::DROP,
+        board_of<FourInRowBoard>, ai_of<FourInRowSmartPlayer>},
     {"5x5 Tic-Tac-Toe", "Most three-in-a-rows after 24 moves wins", Input::PLACE,
         board_of<fiveXO>, ai_of<fiveXOMinimaxPlayer>},
     {"Word Tic-Tac-Toe", "Complete a 3-letter word to win. Click a cell, then a letter", Input::LETTER,
@@ -125,7 +130,7 @@ class App {
 
     void start_game() {
         board = game->make_board();
-        const char symbols[2] = {'X', 'O'};
+        const std::string& symbols = game->symbols;
         for (int i = 0; i < 2; ++i) {
             const std::string name = names[i].empty() ? "Player " + std::to_string(i + 1) : names[i];
             if (types[i] == 2 && game->make_ai)
@@ -183,6 +188,12 @@ class App {
         case Input::PLACE:
             play(bgf::Move<char>(r, c, sym));
             break;
+        case Input::DROP: {   // the mark falls to the lowest empty cell of the column
+            const auto* four = dynamic_cast<const FourInRowBoard*>(board.get());
+            const int row = four ? four->lowest_empty_row(c) : -1;
+            if (row >= 0) play(bgf::Move<char>(row, c, sym));
+            break;
+        }
         case Input::LETTER:
         case Input::NUMBER:
             if (cell == ' ') selected = std::make_pair(r, c);
@@ -235,7 +246,7 @@ class App {
         const char* labels[3] = {"Human", "Random", "Smart AI"};
         for (int i = 0; i < 2; ++i) {
             const float y = 170.f + i * 190.f;
-            text(i == 0 ? "Player 1 (X)" : "Player 2 (O)", 26, {450, y}, i == 0 ? XCOL : OCOL);
+            text("Player " + std::to_string(i + 1) + " (" + game->symbols[i] + ")", 26, {450, y}, i == 0 ? XCOL : OCOL);
 
             const sf::FloatRect name_box({250, y + 28}, {400, 48});
             box(name_box, PANEL, editing == i ? ACCENT : sf::Color::Transparent);
@@ -271,7 +282,11 @@ class App {
         else
             text(current.get_name() + " (" + current.get_symbol() + ")" +
                      (thinking.valid() ? " is thinking..." : "'s turn"),
-                 26, {450, 112}, current.get_symbol() == 'X' ? XCOL : OCOL);
+                 26, {450, 112}, current.get_symbol() == game->symbols[0] ? XCOL : OCOL);
+
+        if (const auto* sus = dynamic_cast<const SUSBoard*>(board.get()))
+            text("Score   S: " + std::to_string(sus->get_score('S')) +
+                     "    U: " + std::to_string(sus->get_score('U')), 24, {450, 620});
 
         // Memory game: marks stay hidden until the game ends
         const auto matrix = over ? board->get_board_matrix() : board->get_display_matrix();
@@ -292,9 +307,9 @@ class App {
                     std::abs(r - selected->first) + std::abs(c - selected->second) == 1 && v == ' ')
                     box(area, sf::Color(255, 200, 87, 60));
 
-                sf::Color color = v == 'X' ? XCOL : v == 'O' ? OCOL : TEXT;
+                sf::Color color = v == game->symbols[0] ? XCOL : v == game->symbols[1] ? OCOL : TEXT;
                 if (game->input == Input::NUMBER) color = (v - '0') % 2 ? XCOL : OCOL;
-                if (v != ' ')
+                if (v != ' ' && v != '.')   // Four-in-a-row uses '.' for empty
                     text(std::string(1, v), static_cast<unsigned>(cell * 0.55f), area.getCenter(), color);
 
                 buttons.push_back({area, [this, r, c] { click_cell(r, c); }});

@@ -10,18 +10,28 @@
 #include "DiamondXO.h"
 #include <iostream>
 #include "WordXO.h"
+#include "SUS_Game.h"
+#include "FourInRow_Game.h"
 
 //1
 void playSUS()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto board = std::make_shared<SUSBoard>();
+    auto ui = std::make_shared<SUSConsoleUI>(board);
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
     system("pause");
 }
 
 //2
 void playFourInRow()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto board = std::make_shared<FourInRowBoard>();
+    auto ui = std::make_shared<FourInRowConsoleUI>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
     system("pause");
 }
 
