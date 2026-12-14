@@ -186,6 +186,147 @@ std::vector<bgf::Move<char>> WordXOBoard::get_valid_moves(char symbol) const {
 
 }
 
+// ==================== WordXOMinimaxPlayer ====================
+
+namespace {
+    constexpr int WIN_SCORE = 1000;
+}
+
+WordXOMinimaxPlayer::WordXOMinimaxPlayer(std::string name, char symbol)
+    : bgf::Player<char>(std::move(name), symbol, bgf::PlayerType::AI) {
+    load_dictionary();
+}
+
+void WordXOMinimaxPlayer::load_dictionary() {
+    std::ifstream file("dic.txt");
+    if (!file.is_open()) {
+        std::cerr << "Error: AI could not open dictionary file 'dic.txt'.\n";
+        return;
+    }
+
+    std::string word;
+    while (std::getline(file, word)) {
+        word.erase(std::remove(word.begin(), word.end(), '\r'), word.end());
+        if (word.length() != 3) continue;
+
+        bool ok = true;
+        for (char& c : word) {
+            unsigned char uc = static_cast<unsigned char>(c);
+            if (!std::isalpha(uc)) { ok = false; break; }
+            c = static_cast<char>(std::toupper(uc));
+        }
+        if (ok)
+            table[(word[0] - 'A') * 676 + (word[1] - 'A') * 26 + (word[2] - 'A')] = true;
+    }
+}
+
+bool WordXOMinimaxPlayer::is_word(char a, char b, char c) const {
+    auto letter = [](char ch) { return ch >= 'A' && ch <= 'Z'; };
+    return letter(a) && letter(b) && letter(c) &&
+           table[(a - 'A') * 676 + (b - 'A') * 26 + (c - 'A')];
+}
+
+
+bool WordXOMinimaxPlayer::has_word(const Grid& g) const {
+    auto line = [this](char a, char b, char c) {
+        return is_word(a, b, c) || is_word(c, b, a);
+    };
+    for (int i = 0; i < 3; ++i) {
+        if (line(g[i][0], g[i][1], g[i][2])) return true;
+        if (line(g[0][i], g[1][i], g[2][i])) return true;
+    }
+    return line(g[0][0], g[1][1], g[2][2]) || line(g[0][2], g[1][1], g[2][0]);
+}
+
+
+int WordXOMinimaxPlayer::search_depth(int n_moves) const {
+    if (n_moves <= 1) return 4;
+    if (n_moves == 2) return 6;
+    return 9;
+}
+
+int WordXOMinimaxPlayer::minimax(Grid& g, int filled, int depth, int max_depth,bool maximizing, int alpha, int beta) const {
+    if (filled == 9) return 0;
+
+    // Can the side to move win right now?
+    for (int cell = 0; cell < 9; ++cell) {
+        int i = cell / 3, j = cell % 3;
+        if (g[i][j] != ' ') continue;
+        for (char L = 'A'; L <= 'Z'; ++L) {
+            g[i][j] = L;
+            bool wins = has_word(g);
+            g[i][j] = ' ';
+            if (wins) return maximizing ? WIN_SCORE - (depth + 1)
+                                        : (depth + 1) - WIN_SCORE;
+        }
+    }
+
+    if (depth >= max_depth) return 0;
+
+    int best = maximizing ? std::numeric_limits<int>::min(): std::numeric_limits<int>::max();
+    bool cut = false;
+
+    for (int cell = 0; cell < 9 && !cut; ++cell) {
+        int i = cell / 3, j = cell % 3;
+        if (g[i][j] != ' ') continue;
+        for (char L = 'A'; L <= 'Z' && !cut; ++L) {
+            g[i][j] = L;
+            int score = minimax(g, filled + 1, depth + 1, max_depth,
+                                !maximizing, alpha, beta);
+            g[i][j] = ' ';
+
+            if (maximizing) { best = std::max(best, score); alpha = std::max(alpha, best); }
+            else            { best = std::min(best, score); beta  = std::min(beta, best); }
+            if (beta <= alpha) cut = true;
+        }
+    }
+    return best;
+}
+
+std::optional<bgf::Move<char>> WordXOMinimaxPlayer::choose_move() {
+    const bgf::Board<char>* board = get_board_ptr();
+    if (!board) return std::nullopt;
+
+    const auto& m = board->get_board_matrix();
+    if (m.size() != 3 || m[0].size() != 3) return std::nullopt;
+
+    Grid g{};
+    int filled = 0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            g[i][j] = m[i][j];
+            if (g[i][j] != ' ') ++filled;
+        }
+
+    struct Cand { int x, y; char letter; };
+    std::vector<Cand> candidates;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            if (g[i][j] == ' ')
+                for (char L = 'A'; L <= 'Z'; ++L)
+                    candidates.push_back({ i, j, L });
+    if (candidates.empty()) return std::nullopt;
+    std::shuffle(candidates.begin(), candidates.end(), rng);   // random tie-breaking
+
+    const int max_depth = search_depth(filled);
+
+    int alpha = std::numeric_limits<int>::min();
+    int best_score = std::numeric_limits<int>::min();
+    const Cand* best = nullptr;
+
+    for (const auto& c : candidates) {
+        g[c.x][c.y] = c.letter;
+        int score = has_word(g)
+            ? WIN_SCORE - 1
+            : minimax(g, filled + 1, 1, max_depth, false, alpha,std::numeric_limits<int>::max());
+        g[c.x][c.y] = ' ';
+
+        if (score > best_score) { best_score = score; best = &c; }
+        alpha = std::max(alpha, best_score);
+    }
+    return bgf::Move<char>(best->x, best->y, best->letter);
+}
+
 // ==================== WordXOConsoleUI ====================
 
 WordXOConsoleUI::WordXOConsoleUI():bgf::ConsoleUI<char>(3) {
@@ -205,9 +346,7 @@ std::array<std::shared_ptr<bgf::Player<char>>, 2> WordXOConsoleUI::setup_players
             return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
         
         case bgf::PlayerType::AI:
-			
-            std::cout << "AI player is not implemented for Word Tic-Tac-Toe. Defaulting to Random player.\n";
-            return std::make_shared<bgf::RandomPlayer<char>>(name, symbol);
+            return std::make_shared<WordXOMinimaxPlayer>(name, symbol);
         
         case bgf::PlayerType::HUMAN:
         

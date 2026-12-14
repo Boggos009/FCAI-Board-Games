@@ -10,18 +10,28 @@
 #include "DiamondXO.h"
 #include <iostream>
 #include "WordXO.h"
+#include "SUS_Game.h"
+#include "FourInRow_Game.h"
 
 //1
 void playSUS()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto board = std::make_shared<SUSBoard>();
+    auto ui = std::make_shared<SUSConsoleUI>(board);
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
     system("pause");
 }
 
 //2
 void playFourInRow()
 {
-    std::cout<<"Will be implemented soon...\n";
+    auto board = std::make_shared<FourInRowBoard>();
+    auto ui = std::make_shared<FourInRowConsoleUI>();
+    auto players = ui->setup_players();
+    bgf::GameEngine<char> game(board, players, ui);
+    game.run();
     system("pause");
 }
 
@@ -126,7 +136,19 @@ void playMemory()
 
 
 
+int runGui();   // defined in gui_main.cpp
+
 int main() {
+    std::cout << "1. Console\n2. GUI\nChoose: ";
+    int mode = 0;
+    while (!(std::cin >> mode) || (mode != 1 && mode != 2)) {
+        if (std::cin.eof()) return 0;
+        std::cin.clear();
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        std::cout << "Enter 1 or 2: ";
+    }
+    if (mode == 2) return runGui();
+
     while (true) {
         std::cout << "\n==============================\n"
             << "   FCAI Board Games Menu\n"
