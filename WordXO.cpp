@@ -7,7 +7,7 @@
 
 WordXOBoard::WordXOBoard() : bgf::Board<char>(3, 3, BLANK) {
 
-    load_dictionary();
+    dict = load_dictionary();
 
 }
 
