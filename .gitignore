@@ -27,6 +27,7 @@ Release/
 *.lib
 *.zip
 *.pdf
+*.rar
 
 # Debug / compiler files
 *.pdb
@@ -38,6 +39,7 @@ Thumbs.db
 
 //test files
 *.txt
+!dic.txt
 
 //Auxilary examples
 XO_Game.cpp
