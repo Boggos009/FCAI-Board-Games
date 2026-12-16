@@ -19,6 +19,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <algorithm>
+#include <fstream>
+#include <set>
+#include <cctype>
 
 namespace {
 const COLORREF WINDOW_COLOR = RGB(19, 26, 42);
@@ -57,7 +61,9 @@ const Game GAMES[] = {
     {"Memory Tic-Tac-Toe",    newBoard<MemoryXOBoard>,    newAI<MemoryXOMinimaxPlayer>},
 };
 const int GAME_COUNT = sizeof(GAMES) / sizeof(GAMES[0]);
-enum GameIndex { GAME_SUS = 0, GAME_FOUR = 1, GAME_WORD = 3, GAME_4X4 = 6, GAME_NUMERICAL = 8, GAME_MEMORY = 10 };
+enum GameIndex { GAME_SUS = 0, GAME_FOUR = 1, GAME_FIVE = 2, GAME_WORD = 3,
+                 GAME_MISERE = 4, GAME_DIAMOND = 5, GAME_4X4 = 6,
+                 GAME_NUMERICAL = 8, GAME_MEMORY = 10 };
 
 // ---------- button IDs (each range is one kind of button) ----------
 const int ID_GAME = 100;    // + game index
@@ -79,6 +85,9 @@ int types[2] = {0, 0};          // 0 = human, 1 = random, 2 = smart AI
 int selRow = -1, selCol = -1;   // selected cell (Word, Numerical, 4x4)
 int activePlayerIndex = 0;
 std::vector<std::vector<int>> cellOwners;
+using CellPosition = std::pair<int, int>;
+using WinningLine = std::vector<CellPosition>;
+std::vector<WinningLine> winningLines;
 
 // ---------- helpers ----------
 
@@ -113,6 +122,142 @@ struct ButtonColors {
     COLORREF text;
 };
 
+const std::set<std::string>& wordDictionary() {
+    static const std::set<std::string> words = [] {
+        std::set<std::string> result;
+        std::ifstream file("dic.txt");
+        std::string word;
+        while (std::getline(file, word)) {
+            if (!word.empty() && word.back() == '\r') word.pop_back();
+            if (word.size() != 3) continue;
+            for (char& ch : word) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            result.insert(word);
+        }
+        return result;
+    }();
+    return words;
+}
+
+std::vector<WinningLine> findWinningLines() {
+    std::vector<WinningLine> lines;
+    if (!board || !engine || !gameOver() || engine->get_status() == bgf::GameStatus::DRAW)
+        return lines;
+    if (game == GAME_SUS || game == GAME_FIVE) return lines;
+
+    char target = symbolOf(activePlayerIndex);
+    if (engine->get_status() == bgf::GameStatus::LOSE && game != GAME_MISERE)
+        target = symbolOf(1 - activePlayerIndex);
+
+    const auto& cells = board->get_board_matrix();
+    const int rows = board->get_rows();
+    const int cols = board->get_columns();
+    struct Direction { int dr, dc, kind; };
+    const Direction directions[] = {{0, 1, 0}, {1, 0, 1}, {1, 1, 2}, {1, -1, 2}};
+    struct CandidateLine { WinningLine cells; int direction; };
+    std::vector<CandidateLine> triples, fours;
+
+    auto matches = [&](const WinningLine& path, int length) {
+        if (game == GAME_NUMERICAL && length == 3) {
+            int sum = 0;
+            for (const auto& cell : path) {
+                const char value = cells[cell.first][cell.second];
+                if (value < '1' || value > '9') return false;
+                sum += value - '0';
+            }
+            return sum == 15;
+        }
+        if (game == GAME_WORD && length == 3) {
+            std::string word;
+            for (const auto& cell : path) word.push_back(cells[cell.first][cell.second]);
+            const auto& dict = wordDictionary();
+            if (dict.count(word)) return true;
+            std::reverse(word.begin(), word.end());
+            return dict.count(word) != 0;
+        }
+        for (const auto& cell : path)
+            if (cells[cell.first][cell.second] != target) return false;
+        return true;
+    };
+
+    const int minLength = (game == GAME_FOUR || game == GAME_DIAMOND) ? 3 : 3;
+    const int maxLength = (game == GAME_FOUR || game == GAME_DIAMOND) ? 4 : 3;
+    for (int length = minLength; length <= maxLength; ++length) {
+        for (int r = 0; r < rows; ++r) {
+            for (int c = 0; c < cols; ++c) {
+                for (const auto& direction : directions) {
+                    const int endR = r + (length - 1) * direction.dr;
+                    const int endC = c + (length - 1) * direction.dc;
+                    if (endR < 0 || endR >= rows || endC < 0 || endC >= cols) continue;
+                    WinningLine path;
+                    for (int i = 0; i < length; ++i)
+                        path.emplace_back(r + i * direction.dr, c + i * direction.dc);
+                    if (matches(path, length)) {
+                        if (length == 3) triples.push_back({std::move(path), direction.kind});
+                        else fours.push_back({std::move(path), direction.kind});
+                    }
+                }
+            }
+        }
+    }
+
+    if (game == GAME_FOUR) {
+        for (const auto& line : fours) lines.push_back(line.cells);
+        return lines;
+    }
+    if (game == GAME_DIAMOND) {
+        for (const auto& three : triples) {
+            for (const auto& four : fours) {
+                if (three.direction != four.direction) {
+                    lines.push_back(three.cells);
+                    lines.push_back(four.cells);
+                    return lines;
+                }
+            }
+        }
+        return lines;
+    }
+    if (!triples.empty()) lines.push_back(triples.front().cells);
+    return lines;
+}
+
+void drawWinningLine(HDC dc, const RECT& cellRect, int row, int col) {
+    for (const auto& line : winningLines) {
+        bool containsCell = false;
+        for (const auto& position : line)
+            if (position.first == row && position.second == col) containsCell = true;
+        if (!containsCell || line.size() < 2) continue;
+
+        const auto first = line.front();
+        const auto last = line.back();
+        const int deltaRow = (last.first > first.first) - (last.first < first.first);
+        const int deltaCol = (last.second > first.second) - (last.second < first.second);
+        const int centerX = (cellRect.left + cellRect.right) / 2;
+        const int centerY = (cellRect.top + cellRect.bottom) / 2;
+        const int halfLength = (std::min(cellRect.right - cellRect.left,
+                                         cellRect.bottom - cellRect.top) - 6) / 2;
+        const int x1 = centerX - deltaCol * halfLength;
+        const int y1 = centerY - deltaRow * halfLength;
+        const int x2 = centerX + deltaCol * halfLength;
+        const int y2 = centerY + deltaRow * halfLength;
+
+        const int saved = SaveDC(dc);
+        const bool misere = game == GAME_MISERE;
+        HPEN shadow = CreatePen(PS_SOLID, 7, misere ? RGB(255, 255, 255) : RGB(20, 25, 35));
+        HGDIOBJ oldPen = SelectObject(dc, shadow);
+        MoveToEx(dc, x1, y1, nullptr);
+        LineTo(dc, x2, y2);
+        SelectObject(dc, oldPen);
+        DeleteObject(shadow);
+        HPEN linePen = CreatePen(PS_SOLID, 4, misere ? RGB(0, 0, 0) : RGB(255, 255, 255));
+        oldPen = SelectObject(dc, linePen);
+        MoveToEx(dc, x1, y1, nullptr);
+        LineTo(dc, x2, y2);
+        SelectObject(dc, oldPen);
+        DeleteObject(linePen);
+        RestoreDC(dc, saved);
+    }
+}
+
 ButtonColors colorsForButton(int id, char value, bool selected, int playerIndex) {
     if (id >= ID_CELL && id < ID_CHOICE) {
         if (selected) return {RGB(47, 62, 83), RGB(255, 202, 105), RGB(255, 226, 166)};
@@ -139,17 +284,18 @@ void drawStyledButton(const DRAWITEMSTRUCT* item) {
     char value = ' ';
     bool selected = false;
     int playerIndex = -1;
+    int cellRow = -1, cellCol = -1;
     if (id >= ID_CELL && id < ID_CHOICE && board) {
-        const int row = (id - ID_CELL) / 10;
-        const int col = (id - ID_CELL) % 10;
-        if (row < board->get_rows() && col < board->get_columns()) {
+        cellRow = (id - ID_CELL) / 10;
+        cellCol = (id - ID_CELL) % 10;
+        if (cellRow < board->get_rows() && cellCol < board->get_columns()) {
             const auto cells = gameOver() ? board->get_board_matrix() : board->get_display_matrix();
-            value = cells[row][col];
+            value = cells[cellRow][cellCol];
         }
-        if (row < static_cast<int>(cellOwners.size()) &&
-            col < static_cast<int>(cellOwners[row].size()))
-            playerIndex = cellOwners[row][col];
-        selected = row == selRow && col == selCol;
+        if (cellRow < static_cast<int>(cellOwners.size()) &&
+            cellCol < static_cast<int>(cellOwners[cellRow].size()))
+            playerIndex = cellOwners[cellRow][cellCol];
+        selected = cellRow == selRow && cellCol == selCol;
     } else if (id >= ID_CHOICE && id < ID_NAME) {
         value = static_cast<char>(id - ID_CHOICE);
         playerIndex = activePlayerIndex;
@@ -195,6 +341,9 @@ void drawStyledButton(const DRAWITEMSTRUCT* item) {
               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     SelectObject(dc, oldFont);
 
+    if (cellRow >= 0 && !winningLines.empty())
+        drawWinningLine(dc, item->rcItem, cellRow, cellCol);
+
     if (item->itemState & ODS_FOCUS) {
         InflateRect(&rect, -5, -5);
         DrawFocusRect(dc, &rect);
@@ -237,6 +386,7 @@ void showSetup() {
 // Draws the whole play screen again from the board
 void showBoard() {
     clearWindow();
+    winningLines = gameOver() ? findWinningLines() : std::vector<WinningLine>{};
     addControl("BUTTON", "Menu", 10, 10, 80, 30, ID_BACK);
     addControl("BUTTON", "Restart", 500, 10, 80, 30, ID_RESTART);
     addControl("STATIC", GAMES[game].title, 100, 18, 390, 20, 0, SS_CENTER);
