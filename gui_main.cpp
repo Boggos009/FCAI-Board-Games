@@ -18,6 +18,15 @@
 
 #include <memory>
 #include <string>
+#include <vector>
+
+namespace {
+const COLORREF WINDOW_COLOR = RGB(19, 26, 42);
+HBRUSH windowBrush = nullptr;
+HFONT buttonFont = nullptr;
+HFONT markFont = nullptr;
+HFONT choiceFont = nullptr;
+}
 
 using BoardPtr  = std::shared_ptr<bgf::Board<char>>;
 using PlayerPtr = std::shared_ptr<bgf::Player<char>>;
@@ -38,7 +47,7 @@ const Game GAMES[] = {
     {"SUS",                   newBoard<SUSBoard>,         newAI<SUSSmartPlayer>},
     {"Four-in-a-row",         newBoard<FourInRowBoard>,   newAI<FourInRowSmartPlayer>},
     {"5x5 Tic-Tac-Toe",       newBoard<fiveXO>,           newAI<fiveXOMinimaxPlayer>},
-    {"Word Tic-Tac-Toe",      newBoard<WordXOBoard>,      nullptr},
+    {"Word Tic-Tac-Toe",      newBoard<WordXOBoard>,      newAI<WordXOMinimaxPlayer>},
     {"Misere Tic-Tac-Toe",    newBoard<misereXOBoard>,    newAI<misereXOMinimaxPlayer>},
     {"Diamond Tic-Tac-Toe",   newBoard<DiamondXOBoard>,   newAI<DiamondXOMinimaxPlayer>},
     {"4x4 Tic-Tac-Toe",       newBoard<FourByFourBoard>,  newAI<FourByFourMinimaxPlayer>},
@@ -48,7 +57,7 @@ const Game GAMES[] = {
     {"Memory Tic-Tac-Toe",    newBoard<MemoryXOBoard>,    newAI<MemoryXOMinimaxPlayer>},
 };
 const int GAME_COUNT = sizeof(GAMES) / sizeof(GAMES[0]);
-enum GameIndex { GAME_SUS = 0, GAME_FOUR = 1, GAME_WORD = 3, GAME_4X4 = 6, GAME_NUMERICAL = 8 };
+enum GameIndex { GAME_SUS = 0, GAME_FOUR = 1, GAME_WORD = 3, GAME_4X4 = 6, GAME_NUMERICAL = 8, GAME_MEMORY = 10 };
 
 // ---------- button IDs (each range is one kind of button) ----------
 const int ID_GAME = 100;    // + game index
@@ -68,11 +77,14 @@ std::unique_ptr<bgf::GameEngine<char>> engine;
 std::string names[2] = {"Player 1", "Player 2"};
 int types[2] = {0, 0};          // 0 = human, 1 = random, 2 = smart AI
 int selRow = -1, selCol = -1;   // selected cell (Word, Numerical, 4x4)
+int activePlayerIndex = 0;
+std::vector<std::vector<int>> cellOwners;
 
 // ---------- helpers ----------
 
 HWND addControl(const char* type, const std::string& text, int x, int y, int w, int h,
                 int id = 0, DWORD style = 0) {
+    if (std::string(type) == "BUTTON") style |= BS_OWNERDRAW;
     HWND control = CreateWindowA(type, text.c_str(), WS_CHILD | WS_VISIBLE | style,
                                  x, y, w, h, window, (HMENU)(INT_PTR)id, nullptr, nullptr);
     SendMessageA(control, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
@@ -92,6 +104,102 @@ bool gameOver() { return engine->get_status() != bgf::GameStatus::IN_PROGRESS; }
 
 bool humanTurn() {
     return !gameOver() && engine->get_current_player().get_type() == bgf::PlayerType::HUMAN;
+}
+
+namespace {
+struct ButtonColors {
+    COLORREF fill;
+    COLORREF border;
+    COLORREF text;
+};
+
+ButtonColors colorsForButton(int id, char value, bool selected, int playerIndex) {
+    if (id >= ID_CELL && id < ID_CHOICE) {
+        if (selected) return {RGB(47, 62, 83), RGB(255, 202, 105), RGB(255, 226, 166)};
+        if (game == GAME_MEMORY)
+            return {RGB(34, 45, 64), RGB(66, 84, 111), RGB(218, 228, 242)};
+        if (playerIndex == 0) return {RGB(76, 35, 48), RGB(173, 74, 91), RGB(255, 157, 168)};
+        if (playerIndex == 1) return {RGB(22, 57, 75), RGB(45, 122, 151), RGB(105, 224, 255)};
+        if (value == '?') return {RGB(75, 58, 31), RGB(153, 117, 55), RGB(255, 211, 112)};
+        return {RGB(34, 45, 64), RGB(66, 84, 111), RGB(218, 228, 242)};
+    }
+
+    if (id >= ID_CHOICE && id < ID_NAME) {
+        if (playerIndex == 0) return {RGB(76, 35, 48), RGB(173, 74, 91), RGB(255, 157, 168)};
+        return {RGB(22, 57, 75), RGB(45, 122, 151), RGB(105, 224, 255)};
+    }
+
+    if (id == ID_START || (id >= ID_GAME && id < ID_GAME + GAME_COUNT))
+        return {RGB(27, 73, 91), RGB(55, 142, 165), RGB(224, 249, 255)};
+    return {RGB(39, 52, 74), RGB(69, 88, 117), RGB(229, 236, 247)};
+}
+
+void drawStyledButton(const DRAWITEMSTRUCT* item) {
+    const int id = static_cast<int>(item->CtlID);
+    char value = ' ';
+    bool selected = false;
+    int playerIndex = -1;
+    if (id >= ID_CELL && id < ID_CHOICE && board) {
+        const int row = (id - ID_CELL) / 10;
+        const int col = (id - ID_CELL) % 10;
+        if (row < board->get_rows() && col < board->get_columns()) {
+            const auto cells = gameOver() ? board->get_board_matrix() : board->get_display_matrix();
+            value = cells[row][col];
+        }
+        if (row < static_cast<int>(cellOwners.size()) &&
+            col < static_cast<int>(cellOwners[row].size()))
+            playerIndex = cellOwners[row][col];
+        selected = row == selRow && col == selCol;
+    } else if (id >= ID_CHOICE && id < ID_NAME) {
+        value = static_cast<char>(id - ID_CHOICE);
+        playerIndex = activePlayerIndex;
+    }
+
+    ButtonColors colors = colorsForButton(id, value, selected, playerIndex);
+    if (item->itemState & ODS_DISABLED) colors.text = RGB(126, 137, 153);
+    if (item->itemState & ODS_SELECTED) colors.fill = RGB(57, 75, 101);
+
+    HDC dc = item->hDC;
+    RECT rect = item->rcItem;
+    InflateRect(&rect, -2, -2);
+    const int offset = (item->itemState & ODS_SELECTED) ? 1 : 0;
+    OffsetRect(&rect, offset, offset);
+
+    HBRUSH fill = CreateSolidBrush(colors.fill);
+    HPEN border = CreatePen(PS_SOLID, selected ? 2 : 1, colors.border);
+    HGDIOBJ oldBrush = SelectObject(dc, fill);
+    HGDIOBJ oldPen = SelectObject(dc, border);
+    RoundRect(dc, rect.left, rect.top, rect.right, rect.bottom, 12, 12);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(fill);
+    DeleteObject(border);
+
+    std::string text;
+    if (id >= ID_CELL && id < ID_CHOICE) {
+        if (value != ' ' && value != '.') text.assign(1, value);
+    } else {
+        const int length = GetWindowTextLengthA(item->hwndItem);
+        text.resize(length + 1);
+        GetWindowTextA(item->hwndItem, &text[0], length + 1);
+        text.resize(length);
+    }
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, colors.text);
+    HFONT font = (id >= ID_CELL && id < ID_CHOICE) ? markFont :
+                 (id >= ID_CHOICE && id < ID_NAME) ? choiceFont : buttonFont;
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    RECT textRect = rect;
+    DrawTextA(dc, text.c_str(), static_cast<int>(text.size()), &textRect,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    SelectObject(dc, oldFont);
+
+    if (item->itemState & ODS_FOCUS) {
+        InflateRect(&rect, -5, -5);
+        DrawFocusRect(dc, &rect);
+    }
+}
 }
 
 // ---------- screens ----------
@@ -156,7 +264,6 @@ void showBoard() {
 
             std::string text;
             if (value != ' ' && value != '.') text = value;
-            if (r == selRow && c == selCol) text = "[" + text + "]";
             addControl("BUTTON", text, left + c * size, 90 + r * size, size - 4, size - 4,
                        ID_CELL + r * 10 + c);
         }
@@ -191,6 +298,8 @@ void startGame() {
     }
     engine = std::make_unique<bgf::GameEngine<char>>(board, std::array<PlayerPtr, 2>{players[0], players[1]});
     selRow = selCol = -1;
+    activePlayerIndex = 0;
+    cellOwners.assign(board->get_rows(), std::vector<int>(board->get_columns(), -1));
     playing = true;
     showBoard();
 }
@@ -204,8 +313,24 @@ void readSetup() {
     }
 }
 
+void updateCellOwners(const std::vector<std::vector<char>>& before, int playerIndex) {
+    const auto& after = board->get_board_matrix();
+    for (int r = 0; r < board->get_rows(); ++r) {
+        for (int c = 0; c < board->get_columns(); ++c) {
+            const bool wasOccupied = before[r][c] != ' ' && before[r][c] != '.' && before[r][c] != '#';
+            const bool isOccupied = after[r][c] != ' ' && after[r][c] != '.' && after[r][c] != '#';
+            if (wasOccupied && !isOccupied) cellOwners[r][c] = -1;
+            else if (!wasOccupied && isOccupied) cellOwners[r][c] = playerIndex;
+        }
+    }
+    activePlayerIndex = engine->get_status() == bgf::GameStatus::IN_PROGRESS
+        ? 1 - playerIndex : playerIndex;
+}
+
 void makeMove(const bgf::Move<char>& move) {
-    engine->submit_move(move);   // the engine checks the move and the winner
+    const int playerIndex = activePlayerIndex;
+    const auto before = board->get_board_matrix();
+    if (engine->submit_move(move)) updateCellOwners(before, playerIndex);
     selRow = selCol = -1;
     showBoard();
 }
@@ -240,6 +365,18 @@ void clickCell(int r, int c) {
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_DRAWITEM: {
+        const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+        if (item->CtlType != ODT_BUTTON) return FALSE;
+        drawStyledButton(item);
+        return TRUE;
+    }
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        SetTextColor(dc, RGB(228, 235, 246));
+        SetBkMode(dc, TRANSPARENT);
+        return reinterpret_cast<LRESULT>(windowBrush);
+    }
     case WM_COMMAND: {               // a button was clicked
         if (HIWORD(wParam) != BN_CLICKED) return 0;
         const int id = LOWORD(wParam);
@@ -261,10 +398,17 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         return 0;
     }
-    case WM_TIMER:                   // every half second: let the computer play
-        if (playing && !gameOver() && !humanTurn() && engine->step_ai())
-            showBoard();
+    case WM_TIMER: {                 // every half second: let the computer play
+        if (playing && !gameOver() && !humanTurn()) {
+            const int playerIndex = activePlayerIndex;
+            const auto before = board->get_board_matrix();
+            if (engine->step_ai()) {
+                updateCellOwners(before, playerIndex);
+                showBoard();
+            }
+        }
         return 0;
+    }
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -277,7 +421,17 @@ int runGui() {
     wc.lpfnWndProc = windowProc;
     wc.hInstance = GetModuleHandleA(nullptr);
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    windowBrush = CreateSolidBrush(WINDOW_COLOR);
+    buttonFont = CreateFontA(-16, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+    markFont = CreateFontA(-29, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                           CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+    choiceFont = CreateFontA(-17, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, "Segoe UI");
+    wc.hbrBackground = windowBrush;
     wc.lpszClassName = "BoardGames";
     RegisterClassA(&wc);
 
@@ -294,5 +448,9 @@ int runGui() {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
+    DeleteObject(windowBrush);
+    DeleteObject(buttonFont);
+    DeleteObject(markFont);
+    DeleteObject(choiceFont);
     return 0;
 }
